@@ -344,8 +344,8 @@ describe("todo checklist in the card", () => {
     } as any);
     await status.publishCard(7, makeSession({ statusFinished: true }));
     const html = published[0]?.extraTop ?? "";
-    expect(html).toContain("📋 Tareas (1/3)");
-    expect(html).toContain("✅ Preparar");
+    expect(html).toContain("📋 Tareas (2 pendientes)");
+    expect(html).not.toContain("Preparar");
     expect(html).toContain("🔄 Revisar");
     expect(html).toContain("⬜ Terminar");
   });

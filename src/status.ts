@@ -142,7 +142,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       lines.push(`<p><i>🔀 En segundo plano · <code>${esc(s.sessionId.slice(0, 12))}…</code> sigue respondiendo aquí. Usa «🔀 Enfocar» para volver a la pestaña.</i></p>`);
     }
     // 4. TODO checklist for the session (from todo.updated events).
-    const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? []);
+    const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? [], { hideCompleted: true });
     if (todosBlock) lines.push(todosBlock);
     // ⚡ Virtual shell: visible while working (unless showShell is off), even
     // when empty, so the tool transcript slot is there from the first token.
@@ -276,7 +276,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       lines.push(`<h4>${t("answer", settings.locale)}</h4>${markdownToHtml(rawAnswer)}`);
     }
 
-    const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? []);
+    const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? [], { hideCompleted: true });
     if (todosBlock) lines.push(todosBlock);
     if (s.detached) lines.push("<p><i>🔀 En segundo plano · otra sesión ocupa la pestaña.</i></p>");
     const doneSkills = renderSkillBlock(s.toolCallDetails);

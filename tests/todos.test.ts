@@ -52,6 +52,18 @@ describe("renderTodos", () => {
     expect(renderTodos([])).toBe("");
   });
 
+  test("card mode hides completed items and disappears when all are done", () => {
+    const todos: TodoItem[] = [
+      { content: "Hecho", status: "completed", priority: "medium" },
+      { content: "Pendiente", status: "pending", priority: "medium" },
+    ];
+    const html = renderTodos(todos, { hideCompleted: true });
+    expect(html).toContain("📋 Tareas (1 pendiente)");
+    expect(html).toContain("Pendiente");
+    expect(html).not.toContain("Hecho");
+    expect(renderTodos([todos[0]], { hideCompleted: true })).toBe("");
+  });
+
   test("summarizes completed/total", () => {
     const todos: TodoItem[] = [
       { content: "a", status: "completed", priority: "high" },

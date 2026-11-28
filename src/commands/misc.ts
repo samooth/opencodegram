@@ -255,7 +255,8 @@ export async function cmd_todos(deps: BotDeps, chatId: number, threadId: number 
       await send("📋 No hay tareas registradas para esta sesión.");
       return true;
     }
-    await send(renderTodos(todos));
+    const pending = renderTodos(todos, { hideCompleted: true });
+    await send(pending || "✅ No hay tareas pendientes.");
     return true;
   }
   return false;

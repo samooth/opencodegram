@@ -16,14 +16,20 @@ const STATUS_ICON: Record<string, string> = {
 
 /**
  * Render a compact TODO checklist as Telegram rich HTML.
- * Cancelled items are hidden; completed/in-progress/pending are shown.
+ * Cancelled items are always hidden. In card mode (`hideCompleted`) finished
+ * items disappear too, so a completed checklist stops cluttering the card.
  */
-export function renderTodos(todos: TodoItem[]): string {
+export function renderTodos(todos: TodoItem[], opts?: { hideCompleted?: boolean }): string {
   const visible = todos.filter((t) => t.status !== "cancelled");
   if (!visible.length) return "";
   const completed = visible.filter((t) => t.status === "completed").length;
-  const lines = [`<h3>📋 Tareas (${completed}/${visible.length})</h3>`, "<ul>"];
-  for (const t of visible) {
+  const items = opts?.hideCompleted ? visible.filter((t) => t.status !== "completed") : visible;
+  if (!items.length) return "";
+  const heading = opts?.hideCompleted
+    ? `📋 Tareas (${items.length} pendiente${items.length === 1 ? "" : "s"})`
+    : `📋 Tareas (${completed}/${visible.length})`;
+  const lines = [`<h3>${heading}</h3>`, "<ul>"];
+  for (const t of items) {
     const icon = STATUS_ICON[t.status] ?? "⬜";
     const checked = t.status === "completed" ? " checked" : "";
     lines.push(`<li><input type="checkbox"${checked}/> ${icon} ${escapeTodo(t.content)}</li>`);
