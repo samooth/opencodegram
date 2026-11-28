@@ -61,7 +61,7 @@ temporales pequeños y límpialos al terminar.
 - `WEBHOOK_MODE`, `WEBHOOK_URL`, `WEBHOOK_SECRET`, `WEBHOOK_PORT`, `WEBHOOK_PATH`
   (optional webhook mode; long polling remains the default)
 
-OpenCode 2.3.0 runs locally. The daemon reads `.env` automatically under Bun.
+OpenCode 2.4.2 runs locally. The daemon reads `.env` automatically under Bun.
 
 ## Architecture
 

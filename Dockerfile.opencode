@@ -1,6 +1,6 @@
 FROM node:26-slim
 
-ARG OPENCODE_VERSION=2.3.0
+ARG OPENCODE_VERSION=2.4.2
 # Browse is optional (useful on a desktop, pointless on a headless VPS).
 # Build with --build-arg ENABLE_BROWSE=1 to include it; runtime toggle is in .env.
 ARG ENABLE_BROWSE=0
