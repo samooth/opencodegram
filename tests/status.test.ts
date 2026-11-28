@@ -25,6 +25,30 @@ function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
   } as ChatSession;
 }
 
+describe("finished full view shell", () => {
+  test("finishStatus edit keeps the shell when showTools is off", async () => {
+    const edits: any[] = [];
+    const tg = {
+      editRichMessage: async (...args: any[]) => { edits.push(args); return { message_id: 1 }; },
+      sendRichMessage: async () => ({ message_id: 2 }),
+    } as any;
+    const status = createStatusManager({
+      tg,
+      threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showTools: false, showShell: true }) as any,
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [], getTranscript: () => [] } as any,
+    } as any);
+    const s = makeSession({
+      statusMessageId: 42,
+      targetChatId: 7,
+      toolCallDetails: [{ id: "1", name: "bash", input: JSON.stringify({ command: "bun test" }), status: "success" }],
+    });
+    await status.finishStatus(7, s);
+    expect(edits.some((a) => String(a[2]).includes("⚡ Shell (1)"))).toBe(true);
+  });
+});
+
 describe("status finishStatus", () => {
   test("clears statusMessageId and marks finished", async () => {
     const edits: any[] = [];
@@ -417,6 +441,28 @@ describe("live answer section", () => {
     expect(html.indexOf("💬 Respuesta")).toBeLessThan(html.indexOf("respuesta en curso"));
     expect(html).not.toContain("<pre>");
     expect(html).not.toContain("escribiendo…");
+  });
+});
+
+describe("finished card shell", () => {
+  test("keeps the virtual shell in the final card when only showTools is off", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showTools: false, showShell: true }) as any,
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [], getTranscript: () => [] } as any,
+      transcript,
+    } as any);
+    const s = makeSession({
+      statusFinished: true,
+      toolCallDetails: [{ id: "1", name: "bash", input: JSON.stringify({ command: "bun test" }), status: "success" }],
+    });
+    await status.publishCard(7, s);
+    const html = published[0]?.extraTop ?? "";
+    expect(html).toContain("⚡ Shell (1)");
+    expect(html).toContain("$ bun test");
   });
 });
 

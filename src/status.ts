@@ -260,7 +260,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
 
     // 3) Shell virtual (all toolcalls as `$ <cmd>` lines).
     const virtualDetails = s.toolCallDetails.filter((detail) => !isEditTool(detail.name, detail.input) && (detail.name || "").toLowerCase() !== "skill" && !isTodoTool(detail.name) && !isFormTool(detail.name));
-    if (settings.showTools && settings.showShell && virtualDetails.length) {
+    if (settings.showShell && virtualDetails.length) {
       const sc = s.shellDoneCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:shell:${s.sessionId}">⚡ Shell (${virtualDetails.length}) ${sc ? "▸" : "▾"}</tg-button></tg-button-row>`);
       if (!sc) {
@@ -840,7 +840,7 @@ ${esc(r)}</blockquote>`);
       }
       const virtualDetails = target.toolCallDetails.filter((detail) => !isEditTool(detail.name, detail.input) && !isTodoTool(detail.name));
       const editDetails = target.toolCallDetails.filter((detail) => isEditTool(detail.name, detail.input));
-      if (settings.showTools && virtualDetails.length) {
+      if (settings.showShell && virtualDetails.length) {
         const shellText = renderVirtualShell(virtualDetails, 8000);
         lines.push(`<blockquote${settings.shellExpanded ? "" : " expandable"}>⚡ Shell (${virtualDetails.length})\n<pre language='bash'>${esc(shellText)}</pre></blockquote>`);
       }
