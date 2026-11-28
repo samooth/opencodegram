@@ -114,7 +114,7 @@ export async function downloadAttachments(
   let voiceTranscript: string | null = null;
   const voiceTranscriptionEnabled = settings ? settings.get(chatId).voiceTranscription : true;
   if (voiceAttachments.length && isTranscriptionEnabled(config) && voiceTranscriptionEnabled) {
-    const progressMsg = await send("🎤 Transcribing voice note…") as { message_id?: number } | undefined;
+    const progressMsg = await send("🎤 Transcribiendo nota de voz…") as { message_id?: number } | undefined;
     try {
       const transcripts: string[] = [];
       for (const attachment of voiceAttachments) {
@@ -130,9 +130,9 @@ export async function downloadAttachments(
       if (transcripts.length) {
         voiceTranscript = transcripts.join("\n\n");
         if (progressMsg?.message_id) {
-          await tg.editRichMessage(chatId, progressMsg.message_id, `📝 Transcript:\n${clampText(voiceTranscript, 3500)}`, { parse_mode: "HTML" }).catch(logger.ignore("messages", "voice transcript edit"));
+          await tg.editRichMessage(chatId, progressMsg.message_id, `📝 Transcripción:\n${clampText(voiceTranscript, 3500)}`, { parse_mode: "HTML" }).catch(logger.ignore("messages", "voice transcript edit"));
         } else {
-          await send(`📝 Transcript:\n${clampText(voiceTranscript, 3500)}`);
+          await send(`📝 Transcripción:\n${clampText(voiceTranscript, 3500)}`);
         }
         const voiceNames = new Set(voiceAttachments.map((attachment) => attachment.name));
         mediaToAttach = mediaToAttach.filter((attachment) => !voiceNames.has(attachment.name));
@@ -143,7 +143,14 @@ export async function downloadAttachments(
       }
     } catch (err) {
       console.warn("[transcribe] failed", String(err));
-      await send(`❌ Transcription failed: ${esc(String(err))}; sending audio as attachment.`);
+      if (config.VOICE_ATTACH_AUDIO) {
+        await send(`⚠️ No pude transcribir el audio: ${esc(String(err))}\n<i>Se envía como archivo adjunto.</i>`);
+      } else {
+        // Never hand OpenCode a generic "analyze this file" prompt with the
+        // .ogg name when the user expected a transcription.
+        mediaToAttach = [];
+        await send(`❌ No pude transcribir el audio: ${esc(String(err))}\n<i>Inténtalo de nuevo o desactiva la transcripción en /settings.</i>`);
+      }
     }
   }
 
@@ -753,7 +760,7 @@ export async function handleMediaMessage(
   }
   let text = voiceTranscript
     ? ((msg.caption ?? "").trim() ? `${(msg.caption ?? "").trim()}\n\n${voiceTranscript}` : voiceTranscript)
-    : ((msg.caption ?? "").trim() || (msg.photo ? "What is in this image?" : "Analyze this file"));
+    : ((msg.caption ?? "").trim() || (msg.photo ? "¿Qué hay en esta imagen?" : "Analiza este archivo"));
   // Auto-switch to a vision-capable model if needed.
   if (msg.photo || msg.video) {
     try {

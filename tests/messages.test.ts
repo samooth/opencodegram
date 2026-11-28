@@ -155,6 +155,20 @@ describe("group media gating", () => {
     expect(String(prompts[0].text)).toContain("Archivos adjuntos");
   });
 
+  test("a failed transcription is reported and the ogg is never sent to OpenCode", async () => {
+    const s = { ...makeSession(), directory: root } as ChatSession;
+    const { deps, sends, prompts } = makeHarness({ session: s });
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.store.rememberActiveRoute(GROUP, undefined, s.sessionId);
+    deps.settings.get = () => ({ voiceTranscription: true, autoArtifacts: false });
+    deps.config.VOICE_TRANSCRIBER = "/no/such/whisper-cli";
+    const voice = { voice: { file_id: "v1", file_unique_id: "vu1", duration: 1 } };
+    await withFetch(() => handleMessage(deps, msg({ voice, reply_to_message: { message_id: 5, from: { id: 999 } } })));
+    expect(prompts.length).toBe(0);
+    expect(sends.some((h) => h.includes("No pude transcribir"))).toBe(true);
+    expect(sends.some((h) => /ogg|Analiza este archivo|Analyze this file/i.test(h))).toBe(false);
+  });
+
   test("processes a voice note replying to the bot without a mention", async () => {
     const s = { ...makeSession(), directory: root } as ChatSession;
     const { deps, prompts } = makeHarness({ session: s });

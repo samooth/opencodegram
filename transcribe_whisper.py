@@ -4,12 +4,16 @@
 Usage: transcribe_whisper.py <audio_file> [language]
   language: ISO code or name (default: es). Prints the transcript to stdout.
 """
+import os
 import sys
 import warnings
 from pathlib import Path
 warnings.filterwarnings("ignore", message=".*attention mask is not set.*")
 
-MODEL_DIR = "/jardin/models/audio/whisper-small"
+# Prefer a local model directory when it exists; otherwise fall back to the
+# canonical Hugging Face repo (downloaded once into the usual HF cache).
+LOCAL_MODEL_DIR = os.environ.get("WHISPER_MODEL_DIR", "/jardin/models/audio/whisper-small")
+MODEL_ID = os.environ.get("WHISPER_MODEL", "openai/whisper-small")
 DEFAULT_LANGUAGE = "es"
 
 
@@ -42,11 +46,12 @@ def main() -> None:
     except Exception as exc:  # pragma: no cover - import-time
         fail(f"missing dependency: {exc}")
 
+    model_ref = LOCAL_MODEL_DIR if Path(LOCAL_MODEL_DIR).is_dir() else MODEL_ID
     try:
-        processor = WhisperProcessor.from_pretrained(MODEL_DIR)
-        model = WhisperForConditionalGeneration.from_pretrained(MODEL_DIR)
+        processor = WhisperProcessor.from_pretrained(model_ref)
+        model = WhisperForConditionalGeneration.from_pretrained(model_ref)
     except Exception as exc:
-        fail(f"could not load model from {MODEL_DIR}: {exc}")
+        fail(f"could not load model from {model_ref}: {exc}")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model.to(device)
