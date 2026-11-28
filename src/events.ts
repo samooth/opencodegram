@@ -655,7 +655,8 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
       const retryNotice = retryMessageBySession.get(sessionId);
       if (retryNotice) {
         retryMessageBySession.delete(sessionId);
-        await tg.editRichMessage(retryNotice.chatId, retryNotice.messageId, "✅ Reintento correcto.").catch((err) => console.warn("[events]", err?.message ?? err));
+        const okText = sessionHeader(store.findSessionById(sessionId) ?? null, sessionId) + "✅ Reintento correcto.";
+        await tg.editRichMessage(retryNotice.chatId, retryNotice.messageId, okText).catch((err) => console.warn("[events]", err?.message ?? err));
       }
     }
   }
@@ -1239,7 +1240,7 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
       const retryText = `${failure.label}\n⏳ Reintentando en ${Math.round(decision.delay / 1000)}s (intento ${decision.attempt}/${decision.maxAttempts})…\n<i>${esc(failure.hint)}</i>`;
       let sent: { message_id?: number } | null = null;
       if (existingRetryMsg) {
-        await tg.editRichMessage(existingRetryMsg.chatId, existingRetryMsg.messageId, retryText).catch((err) => console.warn("[events]", err?.message ?? err));
+        await tg.editRichMessage(existingRetryMsg.chatId, existingRetryMsg.messageId, sessionHeader(s ?? null, sessionId) + retryText).catch((err) => console.warn("[events]", err?.message ?? err));
         sent = { message_id: existingRetryMsg.messageId };
       } else {
         sent = await tg.sendRichMessage(chatId, sessionHeader(s ?? null, sessionId) + retryText, threadOpts(threadId)).catch(() => null);
@@ -1389,14 +1390,15 @@ const handleSessionRetryScheduled: EventHandler = async (event, deps) => {
   const retryText = `${label}\n⏳ Reintento${attempt ? ` ${attempt}` : ""} programado${delay ? ` en ${Math.round(delay / 1000)}s` : ""}…${failure?.hint ? `\n<i>${esc(failure.hint)}</i>` : ""}`;
   const existing = retryMessageBySession.get(sid);
   let sent: { message_id?: number } | null = null;
+  const s2 = deps.store.findSessionById(sid);
+  const notice = sessionHeader(s2 ?? null, sid) + retryText;
   const chatId = deps.store.resolveChatId(sid);
   const threadId = deps.store.resolveThreadId(sid);
   if (existing) {
-    await tg.editRichMessage(existing.chatId, existing.messageId, retryText).catch((err) => console.warn("[events]", err?.message ?? err));
+    await tg.editRichMessage(existing.chatId, existing.messageId, notice).catch((err) => console.warn("[events]", err?.message ?? err));
     sent = { message_id: existing.messageId };
   } else if (chatId !== undefined) {
-    const s2 = deps.store.findSessionById(sid);
-    sent = await tg.sendRichMessage(chatId, retryText, deps.store.threadOptsFor ? deps.store.threadOptsFor(s2 as any) : {}).catch(() => null);
+    sent = await tg.sendRichMessage(chatId, notice, deps.store.threadOptsFor ? deps.store.threadOptsFor(s2 as any) : {}).catch(() => null);
   }
   if (sent?.message_id && chatId !== undefined) retryMessageBySession.set(sid, { chatId, threadId, messageId: sent.message_id });
 };

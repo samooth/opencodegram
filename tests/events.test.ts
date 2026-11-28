@@ -44,6 +44,26 @@ function makeDeps() {
   return { deps, store };
 }
 
+describe("retry notices", () => {
+  test("retry-scheduled notice carries the session header", async () => {
+    const { deps, store } = makeDeps();
+    const s = { sessionId: "ses_retry_notice", topicTitle: "CyberSec", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    store.sessionsById.set(s.sessionId, s);
+    store.chatBySession.set(s.sessionId, 100);
+    const sent: string[] = [];
+    deps.tg.sendRichMessage = async (_chatId: number, html: string) => { sent.push(html); return { message_id: 1 }; };
+    await handleEvent({
+      type: "session.retry.scheduled",
+      data: { sessionID: s.sessionId, attempt: 2, delay: 60000, reason: "provider returned error 503" },
+    }, deps);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("CyberSec");
+    expect(sent[0]).toContain("ses_retr");
+    expect(sent[0]).toContain("🔌 Error temporal del proveedor");
+    expect(sent[0]).toContain("Reintento 2 programado");
+  });
+});
+
 describe("handleEvent", () => {
   test("captures todos from the todowrite tool (OpenCode 2.3.0 has no todo.updated)", async () => {
     const { deps, store } = makeDeps();
