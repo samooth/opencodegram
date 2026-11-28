@@ -162,7 +162,7 @@ describe("activity card controls", () => {
     const controlled = createTranscriptManager({ tg: {} as any, store, threadOptsFor: () => ({}) });
     s.transcriptMessageId = 77;
     const flat = controlled.cardKeyboard(7, s, 0, 0, {}).flat();
-    expect(flat.some((b) => b.callback_data === "edit:0")).toBe(true);
-    expect(flat.some((b) => b.callback_data === "editfile:0")).toBe(true);
+    expect(flat.some((b) => b.callback_data === `block:edits:${s.sessionId}`)).toBe(true);
+    expect(flat.some((b) => b.callback_data?.startsWith("edit:"))).toBe(false);
   });
 });

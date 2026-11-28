@@ -125,6 +125,8 @@ export type ChatSession = {
   reasoningCollapsed?: boolean;
   thoughtsCollapsed?: boolean;
   answerCollapsed?: boolean;
+  /** Collapse state for the inline edit-diff section of the finished card. */
+  editsCollapsed?: boolean;
   /** Cumulative tool-call counters for the session (dashboard/stats). */
   toolStats?: { total: number; success: number; failed: number };
   /** Last final answer text, kept for "view full" actions. */

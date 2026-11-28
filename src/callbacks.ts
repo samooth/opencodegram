@@ -1051,7 +1051,7 @@ async function handleBlockToggle(deps: BotDeps, cq: TelegramCallbackQuery, chatI
     await deps.status.publishCard(chatId, s).catch(() => {});
     return;
   }
-  const m = data.match(/^block:(reasoning|thoughts|shell|answer):(.+)$/);
+  const m = data.match(/^block:(reasoning|thoughts|shell|answer|edits):(.+)$/);
   if (!m) return;
   await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   const s = deps.store.findSessionById(m[2]);
@@ -1060,6 +1060,7 @@ async function handleBlockToggle(deps: BotDeps, cq: TelegramCallbackQuery, chatI
   if (block === "reasoning") s.reasoningCollapsed = !s.reasoningCollapsed;
   else if (block === "thoughts") s.thoughtsCollapsed = !s.thoughtsCollapsed;
   else if (block === "answer") s.answerCollapsed = !s.answerCollapsed;
+  else if (block === "edits") s.editsCollapsed = !s.editsCollapsed;
   else s.shellCollapsed = !s.shellCollapsed;
   const refresh = s.statusFinished ? deps.status.publishCard(chatId, s) : deps.status.updateStatus(chatId, s, true);
   await refresh.catch((err) => console.warn("[callbacks]", err?.message ?? err));

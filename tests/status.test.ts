@@ -444,6 +444,36 @@ describe("live answer section", () => {
   });
 });
 
+describe("inline edit section", () => {
+  test("renders diffs inside the card behind one toggle", async () => {
+    const published: any[] = [];
+    const edits = [{ id: "1", name: "edit", input: JSON.stringify({ filePath: "src/demo.ts", oldString: "old", newString: "new" }), status: "success" }];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS }) as any,
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: {
+        lastPromptBySession: new Map(), getTodos: () => [], getTranscript: () => [],
+        getPendingEditsSnapshot: () => ({ sessionId: "ses_x", edits }),
+      } as any,
+      transcript,
+    } as any);
+    await status.publishCard(7, makeSession({ statusFinished: true, transcriptMessageId: 77, editsCollapsed: false } as any));
+    const html = published[0]?.extraTop ?? "";
+    expect(html).toContain('data="block:edits:ses_x"');
+    expect(html).toContain("src/demo.ts");
+    expect(html).toContain("editfile:0");
+    expect(html).toContain("- old");
+    expect(html).toContain("+ new");
+
+    await status.publishCard(7, makeSession({ statusFinished: true, transcriptMessageId: 77 }));
+    const collapsed = published[1]?.extraTop ?? "";
+    expect(collapsed).toContain('data="block:edits:ses_x"');
+    expect(collapsed).not.toContain("editfile:0");
+  });
+});
+
 describe("finished card shell", () => {
   test("keeps the virtual shell in the final card when only showTools is off", async () => {
     const published: any[] = [];

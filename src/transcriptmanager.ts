@@ -6,7 +6,6 @@ import type { InlineButton, InlineKeyboard } from "./apitypes.js";
 import type { SessionStore } from "./store.js";
 import { clampText, copyTextButton, esc, markdownToHtml, modeIcon, sessionHeader, truncate } from "./util.js";
 import { isShellTool, parseShellCommand } from "./status-render.js";
-import { extractEditFile } from "./editutil.js";
 import {
   paginateTranscript,
   resolvePage,
@@ -482,8 +481,8 @@ ${body}
         text: "📄 Respuesta",
         callback_data: `viewfull:${s.sessionId}`,
       });
-      if (edits.length && s.transcriptMessageId) {
-        primary.push({ text: "✏️ Cambios", callback_data: `edits:full:${s.transcriptMessageId}` });
+      if (edits.length) {
+        primary.push({ text: `✏️ Cambios (${edits.length}) ${s.editsCollapsed !== false ? "▸" : "▾"}`, callback_data: `block:edits:${s.sessionId}` });
       }
       const copy = copyTextButton(chatId, "📋 Copiar", s.lastFinalText);
       if (copy) primary.push(copy);
@@ -537,20 +536,6 @@ ${body}
     }
     if (readButtons.length) keyboard.push(readButtons);
 
-    // 4) Per-file edit buttons + the full diff entry point.
-    if (!view.working) {
-      for (let idx = Math.max(0, edits.length - 3); idx < edits.length; idx++) {
-        const raw = extractEditFile(edits[idx]?.input) ?? `edit ${idx + 1}`;
-        const label = raw.split("/").pop() ?? raw;
-        keyboard.push([
-          { text: `✏️ ${label}`.slice(0, 64), callback_data: `edit:${idx}` },
-          { text: `📄 ${label}`.slice(0, 64), callback_data: `editfile:${idx}` },
-        ]);
-      }
-      if (edits.length) {
-        keyboard.push([{ text: `📝 Diff (${edits.length})`, callback_data: `edits:full:${s.transcriptMessageId}` }]);
-      }
-    }
 
     // 5) Copy fallback for groups or long answers. Export lives in the footer.
     if (!view.working) {

@@ -54,6 +54,27 @@ function liveAnswerHtml(s: ChatSession, store: SessionStore | undefined, cap: nu
   };
 }
 
+/** One collapsible section with every edited file, rendered inside the card. */
+function renderEditSection(chatId: number, s: ChatSession, settings: ChatSettings, store?: SessionStore): string {
+  const snap = s.transcriptMessageId ? store?.getPendingEditsSnapshot?.(chatId, s.transcriptMessageId) : undefined;
+  const details = snap?.edits?.length ? snap.edits : s.toolCallDetails.filter((d) => isEditTool(d.name, d.input));
+  if (!details.length) return "";
+  const collapsed = s.editsCollapsed !== false;
+  const rows = [`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:edits:${esc(s.sessionId)}">✏️ Cambios (${details.length}) ${collapsed ? "▸" : "▾"}</tg-button></tg-button-row>`];
+  if (!collapsed) {
+    const blocks = details.map((d, idx) => {
+      const file = relativeEditPath(s, extractEditFile(d.input) ?? `edit ${idx + 1}`);
+      const { added, removed } = editStats(d.input);
+      const diff = capDiff(formatEditDiff(d.input, settings.diffStyle, s.directory), 12);
+      return `<p>✏️ <b>${esc(file)}</b> · +${added} −${removed}</p>` +
+        (diff.trim() ? `<blockquote><pre><code class="language-diff">${colorDiff(diff)}</code></pre></blockquote>` : "") +
+        `<tg-button-row align="left"><tg-button type="callback_data" style="link" data="editfile:${idx}">📄 Abrir</tg-button></tg-button-row>`;
+    });
+    rows.push(`<blockquote>${blocks.join("\n")}</blockquote>`);
+  }
+  return rows.join("");
+}
+
 export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdits, rememberCot, rememberStatusMessage, forgetStatusMessage, store, transcript, dashboard, mcpEvents, ocActiveSessionIds }: StatusDeps) {
   /**
    * Live strip for the session card. Latest tool and thought are shown at the
@@ -209,7 +230,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
    * Razonamiento → Pensamiento → Respuesta, with the "Listo" receipt as a
    * compact footer so the answer is never buried under a status badge.
    */
-  const renderDoneStrip = (s: ChatSession, settings: ChatSettings): string => {
+  const renderDoneStrip = (chatId: number, s: ChatSession, settings: ChatSettings): string => {
     // The answer is the POINT of the turn but must appear AFTER the shell
     // virtual and the "✅ Listo" receipt (per user request). Reasoning and
     // activity stay collapsed context blocks.
@@ -281,6 +302,8 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     if (s.detached) lines.push("<p><i>🔀 En segundo plano · otra sesión ocupa la pestaña.</i></p>");
     const doneSkills = renderSkillBlock(s.toolCallDetails);
     if (doneSkills) lines.push(doneSkills);
+    const doneEdits = renderEditSection(chatId, s, settings, store);
+    if (doneEdits) lines.push(doneEdits);
     const doneBus = renderBusBlock(s.toolCallDetails, s.sessionId, s.busCollapsed);
     if (doneBus) lines.push(doneBus);
     // Receipt keeps only the outcome (edits/test); prompt and telemetry are
@@ -374,14 +397,25 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // in the transcript page (the full answer stays reachable via 📖 Leer).
     const hideAnswer = settings.showFinalInCard && !!s.lastFinalText?.trim() && !reading;
     // Expanded detail (chosen in Settings) must not be cut by the compact cap.
-    const cap = (html: string) => (compact && !hideAnswer && s.activityExpanded !== true && s.statusFinished) ? clampText(html, 650) : html;
+    const cap = (html: string): string => {
+      if (!(compact && !hideAnswer && s.activityExpanded !== true && s.statusFinished)) return html;
+      if (html.length <= 650) return html;
+      // Keep the protected telemetry/stats tail: the compact cap must trim
+      // work blocks, never the numbers at the bottom of the card.
+      const footerAt = html.lastIndexOf("<p><i>⏱");
+      if (footerAt > 0) {
+        const head = clampText(html.slice(0, Math.min(footerAt, 650)), 650).replace(/\n…$/, "");
+        return head + html.slice(footerAt);
+      }
+      return clampText(html, 650);
+    };
     if (reading) {
       await transcript.publish(chatId, s, { ...s.cardView, extraTop: "", working: false, sectionsExpanded: settings.sectionsExpanded });
     } else if (s.statusFinished) {
       await transcript.publish(chatId, s, {
         ...s.cardView,
         sectionsExpanded: settings.sectionsExpanded,
-        extraTop: cap(renderDoneStrip(s, settings)),
+        extraTop: cap(renderDoneStrip(chatId, s, settings)),
         working: false,
         answerInCard: hideAnswer,
         // Reasoning, tools and speed are already in the strip; never print them

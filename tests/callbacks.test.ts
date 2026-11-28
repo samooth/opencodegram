@@ -47,6 +47,20 @@ function makeDeps() {
   return deps;
 }
 
+describe("edits toggle", () => {
+  test("block:edits flips the inline section and refreshes the card", async () => {
+    const deps = makeDeps();
+    const s = { sessionId: "ses_edits", statusFinished: true } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    let published = 0;
+    deps.status.publishCard = async () => { published++; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "block:edits:ses_edits" } as any;
+    await handleCallback(deps, cq);
+    expect(s.editsCollapsed).toBe(true);
+    expect(published).toBe(1);
+  });
+});
+
 describe("use: session picker", () => {
   test("does not publish a second empty card after connecting", async () => {
     const deps = makeDeps();

@@ -133,7 +133,22 @@ describe("transcript manager", () => {
   }
 
 describe("block reading order", () => {
-  test("renders reasoning and tools before the answer even when they were recorded later", () => {
+  test("renders reasoning and tools before the answer even when they were recorded later", () => {  describe("finished edit keyboard", () => {
+    test("uses one edits toggle instead of per-file buttons", () => {
+      const { transcript, store } = makeHarness();
+      const s = makeSession({ sessionId: "ses_editkb", transcriptMessageId: 77 });
+      store.rememberPendingEdits(1, 77, s.sessionId, [
+        { id: "1", name: "edit", input: JSON.stringify({ filePath: "src/demo.ts", oldString: "old", newString: "new" }), status: "success" },
+      ]);
+      const kb = transcript.cardKeyboard(1, s, 0, 1).flat();
+      expect(kb.some((b: any) => b.callback_data === "block:edits:ses_editkb")).toBe(true);
+      expect(kb.some((b: any) => b.text?.startsWith("✏️ src/demo.ts"))).toBe(false);
+      expect(kb.some((b: any) => b.callback_data?.startsWith("edit:"))).toBe(false);
+      expect(kb.some((b: any) => b.callback_data?.startsWith("editfile:"))).toBe(false);
+      expect(kb.some((b: any) => b.callback_data?.startsWith("edits:full:"))).toBe(false);
+    });
+  });
+
     const { transcript } = makeHarness();
     const s = makeSession({ turnSeq: 1, statusFinished: true });
     // Real order: answer at text.ended, thinking/tools added by finishStatus.
@@ -668,7 +683,7 @@ describe("block reading order", () => {
     expect(rendered!.html).not.toMatch(/<[^>]*$/);
   });
 
-  test("the card shows a 📝 Diff button when the turn had edits", async () => {
+  test("the card shows one edits toggle when the turn had edits", async () => {
     const { store, transcript } = makeHarness();
     const s = makeSession();
     transcript.addBlock(s, "answer", "<p>hola</p>", "hola");
@@ -676,19 +691,18 @@ describe("block reading order", () => {
     expect(s.transcriptMessageId).toBeDefined();
     // No edits yet: no Diff button.
     let kb = transcript.cardKeyboard(1, s, 0, 1).flat();
-    expect(kb.some((b) => b.text.startsWith("📝 Diff"))).toBe(false);
+    expect(kb.some((b) => b.callback_data === `block:edits:${s.sessionId}`)).toBe(false);
     // Turn finished with edits: snapshot registered under the card id.
     store.rememberPendingEdits(1, s.transcriptMessageId!, s.sessionId, [
       { id: "t1", name: "edit", input: JSON.stringify({ filePath: "src/a.ts" }), status: "success" },
     ]);
     kb = transcript.cardKeyboard(1, s, 0, 1).flat();
-    const diffBtn = kb.find((b) => b.text.startsWith("📝 Diff"));
+    const diffBtn = kb.find((b) => b.callback_data === `block:edits:${s.sessionId}`);
     expect(diffBtn).toBeDefined();
-    expect(diffBtn!.text).toBe("📝 Diff (1)");
-    expect(diffBtn!.callback_data).toBe(`edits:full:${s.transcriptMessageId}`);
+    expect(diffBtn!.text).toBe("✏️ Cambios (1) ▸");
     // While working, the button hides (the turn is producing new edits).
     kb = transcript.cardKeyboard(1, s, 0, 1, { working: true }).flat();
-    expect(kb.some((b) => b.text.startsWith("📝 Diff"))).toBe(false);
+    expect(kb.some((b) => b.callback_data === `block:edits:${s.sessionId}`)).toBe(false);
   });
 });
 
