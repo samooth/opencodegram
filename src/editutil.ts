@@ -29,6 +29,15 @@ export function isEditTool(name: string, input?: string): boolean {
 
 export type ToolTarget = { file: string; hint: string };
 
+/** Strip JSON/JS punctuation that regex fallbacks may capture after a path. */
+function cleanFile(value: string): string {
+  return value.trim()
+    .split(/\r?\n|\\n/)[0]
+    .trim()
+    .replace(/[\s}"']+$/g, "")
+    .trim();
+}
+
 function firstString(obj: Record<string, unknown>, keys: string[]): string | undefined {
   for (const key of keys) {
     const value = obj[key];
@@ -66,15 +75,17 @@ export function describeToolInput(input: string | undefined): ToolTarget {
           else if (start !== undefined && end !== undefined) hint = `${start}-${end}`;
           else if (start !== undefined) hint = String(start);
         }
-        return { file, hint };
+        // A JSON wrapper may carry an apply_patch blob in e.g. `patch`;
+        // with no direct file key, keep looking instead of returning empty.
+        if (file || pattern) return { file, hint };
       }
     } catch {
       // Not JSON; fall through to the other formats.
     }
   }
   const patch = trimmed.match(/\*\*\*\s*(?:Update|Add|Delete)\s+File:\s*(.+)/);
-  if (patch) return { file: patch[1].trim(), hint: "" };
-  return { file: trimmed.split(/\s+/)[0] ?? trimmed, hint: "" };
+  if (patch) return { file: cleanFile(patch[1]), hint: "" };
+  return { file: cleanFile(trimmed.split(/\s+/)[0] ?? trimmed), hint: "" };
 }
 
 export function extractEditFile(input: string | undefined): string | null {
@@ -90,7 +101,7 @@ export function extractEditFile(input: string | undefined): string | null {
   }
   // apply_patch format: "*** Update File: path" or "*** Add File: path".
   const m = input.match(/\*\*\*\s*(?:Update|Add|Delete)\s+File:\s*(.+)/);
-  if (m) return m[1].trim();
+  if (m) return cleanFile(m[1]);
   return null;
 }
 
@@ -134,7 +145,7 @@ function parseApplyPatch(input: string): Array<{ file: string; oldLines: string[
     const fm = line.match(/\*\*\*\s*(?:Update|Add|Delete)\s+File:\s*(.+)/i);
     if (fm) {
       flush();
-      currentFile = fm[1].trim();
+      currentFile = cleanFile(fm[1]);
       continue;
     }
     if (/^\*\*\*\s*End Patch/i.test(line) || /^\*\*\*\s*Begin Patch/i.test(line)) {

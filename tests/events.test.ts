@@ -47,11 +47,13 @@ function makeDeps() {
 describe("retry notices", () => {
   test("retry-scheduled notice carries the session header", async () => {
     const { deps, store } = makeDeps();
-    const s = { sessionId: "ses_retry_notice", topicTitle: "CyberSec", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
-    store.sessionsById.set(s.sessionId, s);
-    store.chatBySession.set(s.sessionId, 100);
+    const sid = "ses_retry_notice";
+    const s = { sessionId: sid, topicTitle: "CyberSec", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    store.sessionsById.set(sid, s);
+    store.chatBySession.set(sid, 100);
     const sent: string[] = [];
-    deps.tg.sendRichMessage = async (_chatId: number, html: string) => { sent.push(html); return { message_id: 1 }; };
+    const sentOpts: any[] = [];
+    deps.tg.sendRichMessage = async (_chatId: number, html: string, opts?: any) => { sent.push(html); sentOpts.push(opts); return { message_id: 1 }; };
     await handleEvent({
       type: "session.retry.scheduled",
       data: { sessionID: s.sessionId, attempt: 2, delay: 60000, reason: "provider returned error 503" },
@@ -61,6 +63,20 @@ describe("retry notices", () => {
     expect(sent[0]).toContain("ses_retr");
     expect(sent[0]).toContain("🔌 Error temporal del proveedor");
     expect(sent[0]).toContain("Reintento 2 programado");
+    expect(sentOpts[0]).toEqual({});
+  });
+
+  test("retry notice goes to the bound topic even when the session is not in memory", async () => {
+    const { deps, store } = makeDeps();
+    const sid = "ses_retry_topic";
+    store.rememberDelivery(sid, 100, 777);
+    const sentOpts: any[] = [];
+    deps.tg.sendRichMessage = async (_chatId: number, _html: string, opts?: any) => { sentOpts.push(opts); return { message_id: 1 }; };
+    await handleEvent({
+      type: "session.retry.scheduled",
+      data: { sessionID: sid, attempt: 1, delay: 1000, reason: "provider returned error 503" },
+    }, deps);
+    expect(sentOpts[0]).toEqual({ message_thread_id: 777 });
   });
 });
 

@@ -23,6 +23,11 @@ describe("extractEditFile", () => {
   test("extracts filePath from JSON", () => {
     expect(extractEditFile(JSON.stringify({ filePath: "src/a.ts", oldString: "x", newString: "y" }))).toBe("src/a.ts");
   });
+  test("does not leave JSON punctuation after an apply_patch filename", () => {
+    const input = '{"patch":"*** Begin Patch\\n*** Update File: src/d.ts }\\n@@\\n-old\\n+new\\n*** End Patch"}';
+    expect(extractEditFile(input)).toBe("src/d.ts");
+    expect(describeToolInput(input).file).toBe("src/d.ts");
+  });
   test("extracts file_path", () => {
     expect(extractEditFile(JSON.stringify({ file_path: "b.ts" }))).toBe("b.ts");
   });

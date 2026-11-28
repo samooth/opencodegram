@@ -86,6 +86,25 @@ export function clearRetryNotice(sessionId: string): void {
   retryMessageBySession.delete(sessionId);
 }
 
+/**
+ * Close a retry notice in the topic where the session actually lives. If the
+ * notice was created before the thread binding existed (and landed in General),
+ * move it by deleting and resending in the right thread.
+ */
+async function finishRetryNotice(deps: EventsDeps, sessionId: string, html: string): Promise<void> {
+  const notice = retryMessageBySession.get(sessionId);
+  if (!notice) return;
+  retryMessageBySession.delete(sessionId);
+  const threadId = deps.store.resolveThreadId(sessionId);
+  const chatId = deps.store.resolveChatId(sessionId) ?? notice.chatId;
+  if (notice.threadId === threadId && chatId === notice.chatId) {
+    await deps.tg.editRichMessage(notice.chatId, notice.messageId, html).catch((err) => console.warn("[events]", err?.message ?? err));
+    return;
+  }
+  await deps.tg.deleteMessage?.(notice.chatId, notice.messageId).catch(() => {});
+  await deps.tg.sendRichMessage(chatId, html, threadOpts(threadId)).catch((err) => console.warn("[events]", err?.message ?? err));
+}
+
 type EventHandler = (event: { type: string; data?: unknown }, deps: EventsDeps) => Promise<void>;
 
 /** Loose shape of a form field as sent by OpenCode (validated at runtime). */
@@ -652,12 +671,8 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
     // answer is empty, so stale prompts are never replayed.
     noteTurnCompleted(sessionId);
     if (endedText) {
-      const retryNotice = retryMessageBySession.get(sessionId);
-      if (retryNotice) {
-        retryMessageBySession.delete(sessionId);
-        const okText = sessionHeader(store.findSessionById(sessionId) ?? null, sessionId) + "✅ Reintento correcto.";
-        await tg.editRichMessage(retryNotice.chatId, retryNotice.messageId, okText).catch((err) => console.warn("[events]", err?.message ?? err));
-      }
+      const okText = sessionHeader(store.findSessionById(sessionId) ?? null, sessionId) + "✅ Reintento correcto.";
+      await finishRetryNotice(deps, sessionId, okText);
     }
   }
   const _s0 = sessionId ? findSessionById(sessionId) : undefined;
@@ -1394,11 +1409,14 @@ const handleSessionRetryScheduled: EventHandler = async (event, deps) => {
   const notice = sessionHeader(s2 ?? null, sid) + retryText;
   const chatId = deps.store.resolveChatId(sid);
   const threadId = deps.store.resolveThreadId(sid);
-  if (existing) {
+  if (existing && existing.threadId === threadId && existing.chatId === chatId) {
     await tg.editRichMessage(existing.chatId, existing.messageId, notice).catch((err) => console.warn("[events]", err?.message ?? err));
     sent = { message_id: existing.messageId };
-  } else if (chatId !== undefined) {
-    sent = await tg.sendRichMessage(chatId, notice, deps.store.threadOptsFor ? deps.store.threadOptsFor(s2 as any) : {}).catch(() => null);
+  } else {
+    // A notice originally sent to General before the topic binding existed
+    // must be moved to the thread, not edited in the wrong place.
+    if (existing) await tg.deleteMessage?.(existing.chatId, existing.messageId).catch(() => {});
+    if (chatId !== undefined) sent = await tg.sendRichMessage(chatId, notice, threadOpts(threadId)).catch(() => null);
   }
   if (sent?.message_id && chatId !== undefined) retryMessageBySession.set(sid, { chatId, threadId, messageId: sent.message_id });
 };
@@ -1418,11 +1436,8 @@ const handleSessionExecutionSucceeded: EventHandler = async (event, deps) => {
   const sid = e.data?.sessionID as string | undefined;
   if (sid) {
     store.setSessionStatus(sid, "idle");
-    const existing = retryMessageBySession.get(sid);
-    if (existing) {
-      retryMessageBySession.delete(sid);
-      await deps.tg.editRichMessage(existing.chatId, existing.messageId, "✅ Reintento correcto.").catch(() => {});
-    }
+    const okText = sessionHeader(store.findSessionById(sid) ?? null, sid) + "✅ Reintento correcto.";
+    await finishRetryNotice(deps, sid, okText);
     logger.debug("events", "[execution.succeeded]", sid);
   }
 };
