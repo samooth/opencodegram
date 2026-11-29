@@ -60,7 +60,7 @@ describe("retry notices", () => {
     }, deps);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("CyberSec");
-    expect(sent[0]).toMatch(/ID: [0-9a-f]{6}\.\./);
+    expect(sent[0]).toMatch(/ID: [0-9a-f]{6}\b/);
     expect(sent[0]).toContain("🔌 Error temporal del proveedor");
     expect(sent[0]).toContain("Reintento 2 programado");
     expect(sentOpts[0]).toEqual({});

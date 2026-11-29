@@ -223,7 +223,7 @@ export function buildLastTurnCard(
 ): DigestPart[] {
   const header = s
     ? sessionHeader(s, opts.sessionId, true, opts.icon ?? "📌").replace(/(?:<br\/>)+$/, "")
-    : `📌 <code>ID: ${esc(shortSessionId(opts.sessionId))}..</code>`;
+    : `📌 <code>ID: ${esc(shortSessionId(opts.sessionId))}</code>`;
   const lines: string[] = [`<p>${header}</p>`];
   if (opts.note) lines.push(`<p><i>${esc(opts.note)}</i></p>`);
 

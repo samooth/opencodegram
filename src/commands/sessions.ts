@@ -521,7 +521,7 @@ export async function cmd_use(deps: BotDeps, chatId: number, threadId: number | 
       return true;
     }
     try {
-      // Cards show a 6-hex ID (ID: d364..). Accept it as well as legacy prefixes
+      // Cards show a 6-hex ID (ID: d364). Accept it as well as legacy prefixes
       // and resolve it to the full OpenCode session id before activating.
       let resolved = sessionId;
       const hexInput = sessionId.replace(/^ID:\s*/i, "").replace(/\.+$/, "").toLowerCase();
@@ -529,7 +529,7 @@ export async function cmd_use(deps: BotDeps, chatId: number, threadId: number | 
         const hexMatches = [...deps.store.sessionsById.keys()].filter((key) => shortSessionId(key).startsWith(hexInput));
         if (hexMatches.length === 1) resolved = hexMatches[0];
         else if (hexMatches.length > 1) {
-          await send(`⚠️ ID ambiguo: ${hexMatches.slice(0, 5).map((id) => esc(`ID: ${shortSessionId(id)}..`)).join(", ")}`);
+          await send(`⚠️ ID ambiguo: ${hexMatches.slice(0, 5).map((id) => esc(`ID: ${shortSessionId(id)}`)).join(", ")}`);
           return true;
         }
       }

@@ -35,7 +35,14 @@ describe("/use with a short session id", () => {
   test("resolves the hex ID shown in the card", async () => {
     const full = "ses_de33abc1234567890";
     const { deps, activated, send } = harness(full);
-    await cmd_use(deps, -100, 42, `/use ID:${shortSessionId(full)}..`, send);
+    await cmd_use(deps, -100, 42, `/use ${shortSessionId(full)}`, send);
+    expect(activated).toEqual([full]);
+  });
+
+  test("resolves the ID: form without trailing dots", async () => {
+    const full = "ses_de33abc1234567890";
+    const { deps, activated, send } = harness(full);
+    await cmd_use(deps, -100, 42, `/use ID:${shortSessionId(full)}`, send);
     expect(activated).toEqual([full]);
   });
 

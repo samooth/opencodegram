@@ -10,7 +10,8 @@ describe("short session id", () => {
       model: { id: "hy4-flash-free", providerID: "opencode", variant: "high" },
     });
     expect(header).toContain("ID: ");
-    expect(header).toMatch(/ID: [0-9a-f]{6}\.\./);
+    expect(header).toMatch(/ID: [0-9a-f]{6}\b/);
+    expect(header).not.toContain("..");
     expect(header).not.toContain("ses_de64");
     expect(shortSessionId(sid)).toBe(shortSessionId(sid));
     expect(shortSessionId(sid)).not.toBe(shortSessionId("ses_otra_sesion"));

@@ -27,7 +27,7 @@ function renderSubagentBlock(s: ChatSession, store: SessionStore | undefined): s
   const lines = subs.children.map((c) => {
     const icon = c.busy ? "⏳" : "✅";
     const title = c.title?.trim() ? ` · ${esc(truncateMiddle(c.title.trim(), 60))}` : "";
-    return `<p>${icon} <code>ID: ${esc(shortSessionId(c.sessionId))}..</code>${title}${c.busy ? " activo" : ""}</p>`;
+    return `<p>${icon} <code>ID: ${esc(shortSessionId(c.sessionId))}</code>${title}${c.busy ? " activo" : ""}</p>`;
   });
   return `<blockquote>${head}${lines.join("")}</blockquote>`;
 }
@@ -160,7 +160,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       lines.push(`<blockquote expandable>🔌 MCP · ${esc(latest.server)}\n${esc(latest.text)}</blockquote>`);
     }
     if (s.detached && !s.stopped) {
-      lines.push(`<p><i>🔀 En segundo plano · <code>ID: ${esc(shortSessionId(s.sessionId))}..</code> sigue respondiendo aquí. Usa «🔀 Enfocar» para volver a la pestaña.</i></p>`);
+      lines.push(`<p><i>🔀 En segundo plano · <code>ID: ${esc(shortSessionId(s.sessionId))}</code> sigue respondiendo aquí. Usa «🔀 Enfocar» para volver a la pestaña.</i></p>`);
     }
     // 4. TODO checklist for the session (from todo.updated events).
     const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? [], { hideCompleted: true });
@@ -978,7 +978,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     if (s) pendingEdits.set(key, s);
     const edits = (snap.edits?.length ? snap.edits : s?.toolCallDetails.filter((detail) => isEditTool(detail.name, detail.input)) ?? []) as Array<ChatSession["toolCallDetails"][number]>;
     if (!edits.length) return undefined;
-    const header = s ? sessionHeader(s).trimEnd() : `📌 <code>ID: ${esc(shortSessionId(snap.sessionId))}..</code>\n`;
+    const header = s ? sessionHeader(s).trimEnd() : `📌 <code>ID: ${esc(shortSessionId(snap.sessionId))}</code>\n`;
     return { s, edits, directory: s?.directory, header, threadId: s?.targetThreadId ?? s?.threadId, snapshotId: snap.sessionId };
   };
 

@@ -210,7 +210,7 @@ export function projectLabel(directory?: string): string {
 export function sessionHeader(session?: { sessionId?: string; topicTitle?: string; directory?: string; model?: { id?: string; providerID?: string; variant?: string }; parentId?: string } | null, fallbackId?: string, showName = true, icon = "📌"): string {
   const sid = (session?.sessionId ?? fallbackId ?? "").trim();
   if (!sid) return "";
-  const short = `ID: ${shortSessionId(sid)}..`;
+  const short = `ID: ${shortSessionId(sid)}`;
   // One compact line: <icon> name · id · provider/model. Telegram rich HTML
   // collapses bare "\n", so keep the whole header on a single line.
   if (!session || !showName) return `${icon} <code>${esc(short)}</code><br/><br/>`;
@@ -221,7 +221,7 @@ export function sessionHeader(session?: { sessionId?: string; topicTitle?: strin
   if (session?.model?.id) {
     parts.push(`<code>${esc(session.model.providerID ?? "")}/${esc(session.model.id)}</code>${session.model.variant ? ` (${esc(session.model.variant)})` : ""}`);
   }
-  if (session?.parentId) parts.push(`🔀 <code>ID: ${esc(shortSessionId(session.parentId))}..</code>`);
+  if (session?.parentId) parts.push(`🔀 <code>ID: ${esc(shortSessionId(session.parentId))}</code>`);
   return parts.join(" · ") + "<br/><br/>";
 }
 

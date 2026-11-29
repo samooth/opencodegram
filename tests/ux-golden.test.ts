@@ -99,7 +99,8 @@ describe("message layout", () => {
     });
     const header = sessionHeader(s);
     expect(header).toContain("📌 <b>opencodegram</b> · <code>ID: ");
-    expect(header).toMatch(/ID: [0-9a-f]{6}\.\./);
+    expect(header).toMatch(/ID: [0-9a-f]{6}\b/);
+    expect(header).not.toContain("..");
     expect(header).toContain("<code>opencode/hy4-flash-free</code> (high)");
     expect(header).not.toContain("ses_gold");
     expect(header).not.toContain("🧠");

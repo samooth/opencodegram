@@ -273,7 +273,7 @@ async function resolveSessionForMessage(
     await tg
       .sendRichMessage(
         chatId,
-        `⚠️ <b>La sesión del mensaje contestado ya no está disponible</b> (<code>ID: ${esc(shortSessionId(repliedSessionId))}..</code>).\n<i>Puede estar archivada o borrada. Usa /sessions para ver las activas.</i>`,
+        `⚠️ <b>La sesión del mensaje contestado ya no está disponible</b> (<code>ID: ${esc(shortSessionId(repliedSessionId))}</code>).\n<i>Puede estar archivada o borrada. Usa /sessions para ver las activas.</i>`,
         { ...threadOpts(replyThread), reply_markup: { inline_keyboard: [[{ text: "📂 Sesiones", callback_data: "panel:sessions" }]] } },
       )
       .catch(() => {});

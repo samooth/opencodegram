@@ -346,7 +346,7 @@ export function createPanels({ tg, oc, config, getActiveSession, restoreActiveSe
       const slice = providers.slice(start, start + pageSize);
       const targetHeader = s
         ? `${sessionHeader(s)}🧠 <b>Cambiar modelo para esta sesión</b>`
-        : `${targetId ? `📌 <b>Sesión</b> · <code>ID: ${esc(shortSessionId(targetId))}..</code>\n` : ""}🧠 <b>Cambiar modelo</b>`;
+        : `${targetId ? `📌 <b>Sesión</b> · <code>ID: ${esc(shortSessionId(targetId))}</code>\n` : ""}🧠 <b>Cambiar modelo</b>`;
       const lines = slice.map((providerId: string, i: number) => {
         const count = list.filter((m: ModelRow) => (m.providerID ?? m.provider ?? "unknown") === providerId).length;
         const isCurrent = current && current.providerID === providerId;
@@ -400,7 +400,7 @@ export function createPanels({ tg, oc, config, getActiveSession, restoreActiveSe
     const currentLine = current ? `Actual: <code>${esc(current.providerID)}/${esc(current.id)}</code>${current.variant ? " (" + esc(current.variant) + ")" : ""}` : "Actual: <i>default</i>";
     const targetHeader = s
       ? `${sessionHeader(s)}🧠 <b>Cambiar modelo para esta sesión</b>`
-      : `${targetId ? `📌 <b>Sesión</b> · <code>ID: ${esc(shortSessionId(targetId))}..</code>\n` : ""}🧠 <b>Cambiar modelo</b>`;
+      : `${targetId ? `📌 <b>Sesión</b> · <code>ID: ${esc(shortSessionId(targetId))}</code>\n` : ""}🧠 <b>Cambiar modelo</b>`;
     const sentId = await sendOrEditRich(chatId, messageId, `${targetHeader}<i>🏠 Panel › 🧠 Modelos › ${esc(provider)}</i>\n<b>Models for ${esc(provider)}</b> (${start + 1}-${Math.min(start + pageSize, total)} of ${total})\n${currentLine}\n${dirLabel}\n\n${table}`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: keyboard },
