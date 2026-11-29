@@ -207,7 +207,14 @@ export function createTranscriptManager({ tg, store, threadOptsFor, renderResour
     const rawBlocks = opts.hideKinds?.length
       ? blocksOf(s).filter((b) => !opts.hideKinds!.includes(b.kind))
       : blocksOf(s);
-    const all = orderedBlocks(rawBlocks);
+    let all = orderedBlocks(rawBlocks);
+    // When the answer is embedded in the strip and the user is following the
+    // latest turn, the page must show only THAT turn. Otherwise removing the
+    // answer block renumbers the pages and "latest" lands on reasoning from
+    // older turns (the user saw part of a previous answer at the bottom).
+    if (view.answerInCard && !view.reading && s.transcriptFollow !== false && s.turnSeq !== undefined) {
+      all = all.filter((b) => b.turn === s.turnSeq);
+    }
     let pages = paginateTranscript(all);
     // When the answer is embedded in the strip, pages that end up holding only
     // the answer block would render as an empty extra page. Drop them so the

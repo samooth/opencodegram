@@ -132,8 +132,23 @@ describe("transcript manager", () => {
     return { store, transcript, sent, edited };
   }
 
-describe("block reading order", () => {
-  test("renders reasoning and tools before the answer even when they were recorded later", () => {  describe("finished edit keyboard", () => {
+  describe("block reading order", () => {
+    test("renders reasoning and tools before the answer even when they were recorded later", () => {
+      const { transcript } = makeHarness();
+      const s = makeSession({ turnSeq: 1, statusFinished: true });
+      // Real order: answer at text.ended, thinking/tools added by finishStatus.
+      transcript.addBlock(s, "answer", "<p>LA RESPUESTA</p>", "LA RESPUESTA");
+      transcript.addBlock(s, "thinking", "<p>EL RAZONAMIENTO</p>", "EL RAZONAMIENTO");
+      transcript.addBlock(s, "tools", "<p>LAS HERRAMIENTAS</p>", "LAS HERRAMIENTAS");
+      const page = transcript.renderPage(s, { extraTop: "", showResources: false });
+      expect(page).toBeDefined();
+      const html = page!.html;
+      expect(html.indexOf("EL RAZONAMIENTO")).toBeLessThan(html.indexOf("LAS HERRAMIENTAS"));
+      expect(html.indexOf("LAS HERRAMIENTAS")).toBeLessThan(html.indexOf("LA RESPUESTA"));
+    });
+  });
+
+  describe("finished edit keyboard", () => {
     test("uses one edits toggle instead of per-file buttons", () => {
       const { transcript, store } = makeHarness();
       const s = makeSession({ sessionId: "ses_editkb", transcriptMessageId: 77 });
@@ -149,19 +164,22 @@ describe("block reading order", () => {
     });
   });
 
-    const { transcript } = makeHarness();
-    const s = makeSession({ turnSeq: 1, statusFinished: true });
-    // Real order: answer at text.ended, thinking/tools added by finishStatus.
-    transcript.addBlock(s, "answer", "<p>LA RESPUESTA</p>", "LA RESPUESTA");
-    transcript.addBlock(s, "thinking", "<p>EL RAZONAMIENTO</p>", "EL RAZONAMIENTO");
-    transcript.addBlock(s, "tools", "<p>LAS HERRAMIENTAS</p>", "LAS HERRAMIENTAS");
-    const page = transcript.renderPage(s, { extraTop: "", showResources: false });
-    expect(page).toBeDefined();
-    const html = page!.html;
-    expect(html.indexOf("EL RAZONAMIENTO")).toBeLessThan(html.indexOf("LAS HERRAMIENTAS"));
-    expect(html.indexOf("LAS HERRAMIENTAS")).toBeLessThan(html.indexOf("LA RESPUESTA"));
+  describe("following a finished turn", () => {
+    test("does not show blocks from older turns", () => {
+      const { transcript, store } = makeHarness();
+      const s = makeSession({ turnSeq: 2, statusFinished: true, transcriptFollow: true });
+      transcript.addBlock(s, "answer", "<p>respuesta anterior</p>", "respuesta anterior");
+      store.getTranscript(s.sessionId)[0].turn = 1;
+      transcript.addBlock(s, "answer", "<p>respuesta actual</p>", "respuesta actual");
+      store.getTranscript(s.sessionId)[1].turn = 2;
+      transcript.addBlock(s, "thinking", "<p>pensamiento futuro</p>", "pensamiento futuro");
+      store.getTranscript(s.sessionId)[2].turn = 3;
+      const page = transcript.renderPage(s, { extraTop: "<p>strip</p>", working: false, answerInCard: true, showResources: false });
+      expect(page).toBeDefined();
+      expect(page!.html).not.toContain("respuesta anterior");
+      expect(page!.html).not.toContain("pensamiento futuro");
+    });
   });
-});
 
   test("publish reuses the same message instead of sending one per block", async () => {
     const { transcript, sent, edited } = makeHarness();
