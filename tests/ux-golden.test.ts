@@ -98,7 +98,10 @@ describe("message layout", () => {
       model: { id: "hy4-flash-free", providerID: "opencode", variant: "high" },
     });
     const header = sessionHeader(s);
-    expect(header).toContain("📌 <b>opencodegram</b> · <code>ses_gold</code> · <code>opencode/hy4-flash-free</code> (high)");
+    expect(header).toContain("📌 <b>opencodegram</b> · <code>ID: ");
+    expect(header).toMatch(/ID: [0-9a-f]{6}\.\./);
+    expect(header).toContain("<code>opencode/hy4-flash-free</code> (high)");
+    expect(header).not.toContain("ses_gold");
     expect(header).not.toContain("🧠");
     const receipt = renderTurnReceipt({
       stopped: false,

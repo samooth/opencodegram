@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { cmd_use } from "../src/commands/sessions.js";
+import { shortSessionId } from "../src/util.js";
 
 function harness(fullId: string) {
   const sent: string[] = [];
@@ -29,6 +30,13 @@ describe("/use with a short session id", () => {
     await cmd_use(deps, -100, 42, "/use ses_de33", send);
     expect(activated).toEqual([full]);
     expect(sent.join(" ")).toContain(full);
+  });
+
+  test("resolves the hex ID shown in the card", async () => {
+    const full = "ses_de33abc1234567890";
+    const { deps, activated, send } = harness(full);
+    await cmd_use(deps, -100, 42, `/use ID:${shortSessionId(full)}..`, send);
+    expect(activated).toEqual([full]);
   });
 
   test("rejects an ambiguous prefix", async () => {

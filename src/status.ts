@@ -6,7 +6,7 @@ import type { ChatSession, CardView } from "./types.js";
 import { pendingEditsKey, type SessionStore } from "./store.js";
 import type { ChatSettings } from "./settings.js";
 import { isEditTool, isTodoTool, extractEditFile, formatEditDiff, editStats } from "./editutil.js";
-import { clampText, colorDiff, copyTextButton, esc, isFormTool, markdownToHtml, sessionHeader, stripAgentMonologue, stripRestatedPrompt, threadOpts, toolIcon, truncate, truncateMiddle } from "./util.js";
+import { clampText, colorDiff, copyTextButton, esc, isFormTool, markdownToHtml, sessionHeader, shortSessionId, stripAgentMonologue, stripRestatedPrompt, threadOpts, toolIcon, truncate, truncateMiddle } from "./util.js";
 import { throttleGap } from "./ratethrottle.js";
 import { RICH_MESSAGE_LIMIT, STATUS_BACKGROUND_GAP_MS, STATUS_MIN_UPDATE_GAP_MS } from "./constants.js";
 import { dtrace, debugTraceEnabled } from "./debuglog.js";
@@ -27,7 +27,7 @@ function renderSubagentBlock(s: ChatSession, store: SessionStore | undefined): s
   const lines = subs.children.map((c) => {
     const icon = c.busy ? "⏳" : "✅";
     const title = c.title?.trim() ? ` · ${esc(truncateMiddle(c.title.trim(), 60))}` : "";
-    return `<p>${icon} <code>${esc(c.sessionId.slice(0, 12))}</code>${title}${c.busy ? " activo" : ""}</p>`;
+    return `<p>${icon} <code>ID: ${esc(shortSessionId(c.sessionId))}..</code>${title}${c.busy ? " activo" : ""}</p>`;
   });
   return `<blockquote>${head}${lines.join("")}</blockquote>`;
 }
@@ -160,7 +160,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       lines.push(`<blockquote expandable>🔌 MCP · ${esc(latest.server)}\n${esc(latest.text)}</blockquote>`);
     }
     if (s.detached && !s.stopped) {
-      lines.push(`<p><i>🔀 En segundo plano · <code>${esc(s.sessionId.slice(0, 12))}…</code> sigue respondiendo aquí. Usa «🔀 Enfocar» para volver a la pestaña.</i></p>`);
+      lines.push(`<p><i>🔀 En segundo plano · <code>ID: ${esc(shortSessionId(s.sessionId))}..</code> sigue respondiendo aquí. Usa «🔀 Enfocar» para volver a la pestaña.</i></p>`);
     }
     // 4. TODO checklist for the session (from todo.updated events).
     const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? [], { hideCompleted: true });
@@ -978,7 +978,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     if (s) pendingEdits.set(key, s);
     const edits = (snap.edits?.length ? snap.edits : s?.toolCallDetails.filter((detail) => isEditTool(detail.name, detail.input)) ?? []) as Array<ChatSession["toolCallDetails"][number]>;
     if (!edits.length) return undefined;
-    const header = s ? sessionHeader(s).trimEnd() : `📌 <code>${esc(snap.sessionId.slice(0, 12))}</code>\n`;
+    const header = s ? sessionHeader(s).trimEnd() : `📌 <code>ID: ${esc(shortSessionId(snap.sessionId))}..</code>\n`;
     return { s, edits, directory: s?.directory, header, threadId: s?.targetThreadId ?? s?.threadId, snapshotId: snap.sessionId };
   };
 

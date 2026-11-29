@@ -1,6 +1,6 @@
 import { t } from "../i18n.js";
 import type { BotDeps, SendFn } from "../context.js";
-import { colorDiff, esc } from "../util.js";
+import { colorDiff, esc, shortSessionId } from "../util.js";
 import { paginateTranscript } from "../transcript.js";
 import { buildLastTurnCard } from "../syncview.js";
 import { cancelAutoRetry } from "../autoretry.js";
@@ -521,9 +521,18 @@ export async function cmd_use(deps: BotDeps, chatId: number, threadId: number | 
       return true;
     }
     try {
-      // Cards show only the first 8 chars (ses_e7d8). Accept a unique prefix
+      // Cards show a 6-hex ID (ID: d364..). Accept it as well as legacy prefixes
       // and resolve it to the full OpenCode session id before activating.
       let resolved = sessionId;
+      const hexInput = sessionId.replace(/^ID:\s*/i, "").replace(/\.+$/, "").toLowerCase();
+      if (/^[0-9a-f]{6}$/.test(hexInput)) {
+        const hexMatches = [...deps.store.sessionsById.keys()].filter((key) => shortSessionId(key).startsWith(hexInput));
+        if (hexMatches.length === 1) resolved = hexMatches[0];
+        else if (hexMatches.length > 1) {
+          await send(`⚠️ ID ambiguo: ${hexMatches.slice(0, 5).map((id) => esc(`ID: ${shortSessionId(id)}..`)).join(", ")}`);
+          return true;
+        }
+      }
       if (!deps.store.findSessionById(resolved)) {
         const locals = [...deps.store.sessionsById.keys()].filter((key) => key.startsWith(sessionId));
         if (locals.length === 1) resolved = locals[0];

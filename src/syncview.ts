@@ -1,7 +1,7 @@
 import { t } from "./i18n.js";
 import type { ChatSession } from "./types.js";
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
-import { clampText, esc, markdownToHtml, sessionHeader, toolIcon } from "./util.js";
+import { clampText, esc, markdownToHtml, sessionHeader, shortSessionId, toolIcon } from "./util.js";
 
 /**
  * Shared renderer for the session digest shown by "Conectar" and /sync:
@@ -223,7 +223,7 @@ export function buildLastTurnCard(
 ): DigestPart[] {
   const header = s
     ? sessionHeader(s, opts.sessionId, true, opts.icon ?? "📌").replace(/(?:<br\/>)+$/, "")
-    : `📌 <code>${esc(opts.sessionId.slice(0, 8))}</code>`;
+    : `📌 <code>ID: ${esc(shortSessionId(opts.sessionId))}..</code>`;
   const lines: string[] = [`<p>${header}</p>`];
   if (opts.note) lines.push(`<p><i>${esc(opts.note)}</i></p>`);
 

@@ -409,9 +409,8 @@ describe("subagents in the card", () => {
     await status.publishCard(7, makeSession({ statusFinished: false, statusMessageId: 5 }));
     const html = published[0]?.extraTop ?? "";
     expect(html).toContain("🤖 <b>Subagentes (2)</b> · 1 activo");
-    expect(html).toContain("ses_child_11");
+    expect(html).toMatch(/ID: [0-9a-f]{6}\.\./);
     expect(html).toContain("Auditoría web");
-    expect(html).toContain("ses_child_22");
     expect(html).toContain("Revisión");
   });
 });

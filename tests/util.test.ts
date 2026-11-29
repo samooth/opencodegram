@@ -1,5 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { clampText, contextUsage, esc, isAgentMonologue, normalizeCommandText, parseSlashCommand, rateLimitRetryAt, stripAgentMonologue } from "../src/util.js";
+import { clampText, contextUsage, esc, isAgentMonologue, normalizeCommandText, parseSlashCommand, rateLimitRetryAt, sessionHeader, shortSessionId, stripAgentMonologue } from "../src/util.js";
+
+describe("short session id", () => {
+  test("shows six hex digits instead of the ses_ prefix", () => {
+    const sid = "ses_de6496251ffeG5PC5wbrf7n8ZC";
+    const header = sessionHeader({
+      sessionId: sid,
+      topicTitle: "zigai lead",
+      model: { id: "hy4-flash-free", providerID: "opencode", variant: "high" },
+    });
+    expect(header).toContain("ID: ");
+    expect(header).toMatch(/ID: [0-9a-f]{6}\.\./);
+    expect(header).not.toContain("ses_de64");
+    expect(shortSessionId(sid)).toBe(shortSessionId(sid));
+    expect(shortSessionId(sid)).not.toBe(shortSessionId("ses_otra_sesion"));
+  });
+});
 
 describe("rateLimitRetryAt", () => {
   test("schedules :15 of the current hour before the mark", () => {

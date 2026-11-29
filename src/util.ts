@@ -4,6 +4,16 @@ export function isFormTool(name: string): boolean {
   return n === "question" || n === "form" || n.includes("form_") || n.includes("_form");
 }
 
+/** Stable 6-hex-digit session tag (24 bits) instead of a collision-prone `ses_` prefix. */
+export function shortSessionId(sessionId: string): string {
+  let hash = 0x811c9dc5; // FNV-1a
+  for (let i = 0; i < sessionId.length; i++) {
+    hash ^= sessionId.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return (hash & 0xffffff).toString(16).padStart(6, "0");
+}
+
 export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
@@ -200,7 +210,7 @@ export function projectLabel(directory?: string): string {
 export function sessionHeader(session?: { sessionId?: string; topicTitle?: string; directory?: string; model?: { id?: string; providerID?: string; variant?: string }; parentId?: string } | null, fallbackId?: string, showName = true, icon = "📌"): string {
   const sid = (session?.sessionId ?? fallbackId ?? "").trim();
   if (!sid) return "";
-  const short = sid.slice(0, 8);
+  const short = `ID: ${shortSessionId(sid)}..`;
   // One compact line: <icon> name · id · provider/model. Telegram rich HTML
   // collapses bare "\n", so keep the whole header on a single line.
   if (!session || !showName) return `${icon} <code>${esc(short)}</code><br/><br/>`;
@@ -211,7 +221,7 @@ export function sessionHeader(session?: { sessionId?: string; topicTitle?: strin
   if (session?.model?.id) {
     parts.push(`<code>${esc(session.model.providerID ?? "")}/${esc(session.model.id)}</code>${session.model.variant ? ` (${esc(session.model.variant)})` : ""}`);
   }
-  if (session?.parentId) parts.push(`🔀 <code>${esc(session.parentId.slice(0, 8))}</code>`);
+  if (session?.parentId) parts.push(`🔀 <code>ID: ${esc(shortSessionId(session.parentId))}..</code>`);
   return parts.join(" · ") + "<br/><br/>";
 }
 
