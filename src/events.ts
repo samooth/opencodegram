@@ -91,18 +91,13 @@ export function clearRetryNotice(sessionId: string): void {
  * notice was created before the thread binding existed (and landed in General),
  * move it by deleting and resending in the right thread.
  */
-async function finishRetryNotice(deps: EventsDeps, sessionId: string, html: string): Promise<void> {
+async function finishRetryNotice(deps: EventsDeps, sessionId: string): Promise<void> {
   const notice = retryMessageBySession.get(sessionId);
   if (!notice) return;
   retryMessageBySession.delete(sessionId);
-  const threadId = deps.store.resolveThreadId(sessionId);
-  const chatId = deps.store.resolveChatId(sessionId) ?? notice.chatId;
-  if (notice.threadId === threadId && chatId === notice.chatId) {
-    await deps.tg.editRichMessage(notice.chatId, notice.messageId, html).catch((err) => console.warn("[events]", err?.message ?? err));
-    return;
-  }
-  await deps.tg.deleteMessage?.(notice.chatId, notice.messageId).catch(() => {});
-  await deps.tg.sendRichMessage(chatId, html, threadOpts(threadId)).catch((err) => console.warn("[events]", err?.message ?? err));
+  // A successful retry must remove the temporary error card, not leave a
+  // "reintento correcto" tombstone behind.
+  await deps.tg.deleteMessage?.(notice.chatId, notice.messageId).catch((err) => console.warn("[events]", err?.message ?? err));
 }
 
 type EventHandler = (event: { type: string; data?: unknown }, deps: EventsDeps) => Promise<void>;
@@ -671,8 +666,7 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
     // answer is empty, so stale prompts are never replayed.
     noteTurnCompleted(sessionId);
     if (endedText) {
-      const okText = sessionHeader(store.findSessionById(sessionId) ?? null, sessionId) + "✅ Reintento correcto.";
-      await finishRetryNotice(deps, sessionId, okText);
+      await finishRetryNotice(deps, sessionId);
     }
   }
   const _s0 = sessionId ? findSessionById(sessionId) : undefined;
@@ -1436,8 +1430,7 @@ const handleSessionExecutionSucceeded: EventHandler = async (event, deps) => {
   const sid = e.data?.sessionID as string | undefined;
   if (sid) {
     store.setSessionStatus(sid, "idle");
-    const okText = sessionHeader(store.findSessionById(sid) ?? null, sid) + "✅ Reintento correcto.";
-    await finishRetryNotice(deps, sid, okText);
+    await finishRetryNotice(deps, sid);
     logger.debug("events", "[execution.succeeded]", sid);
   }
 };

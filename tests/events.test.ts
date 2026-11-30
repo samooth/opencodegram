@@ -66,6 +66,22 @@ describe("retry notices", () => {
     expect(sentOpts[0]).toEqual({});
   });
 
+  test("deletes the retry error card when the retry succeeds", async () => {
+    const { deps, store } = makeDeps();
+    const sid = "ses_retry_ok";
+    store.sessionsById.set(sid, { sessionId: sid, topicTitle: "Retry", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any);
+    store.chatBySession.set(sid, 100);
+    const sent: string[] = [];
+    const deleted: number[] = [];
+    deps.tg.sendRichMessage = async (_chatId: number, html: string) => { sent.push(html); return { message_id: 42 }; };
+    deps.tg.deleteMessage = async (_chatId: number, messageId: number) => { deleted.push(messageId); return true; };
+    await handleEvent({ type: "session.retry.scheduled", data: { sessionID: sid, attempt: 1, delay: 1000, reason: "provider error" } }, deps);
+    sent.length = 0;
+    await handleEvent({ type: "session.execution.succeeded", data: { sessionID: sid } }, deps);
+    expect(deleted).toEqual([42]);
+    expect(sent).toHaveLength(0);
+  });
+
   test("retry notice goes to the bound topic even when the session is not in memory", async () => {
     const { deps, store } = makeDeps();
     const sid = "ses_retry_topic";

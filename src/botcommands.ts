@@ -5,6 +5,7 @@ export const BOT_COMMANDS = [
   { command: "bg", description: "Send blocking tools to background (Ctrl+B)" },
   { command: "sessions", description: "List and switch sessions" },
   { command: "use", description: "Switch to a session by ID" },
+  { command: "target", description: "Choose the session for the next prompt" },
   { command: "new", description: "Create a new session" },
   { command: "models", description: "List and switch models" },
   { command: "agents", description: "List and switch agents" },

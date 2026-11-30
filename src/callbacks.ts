@@ -20,7 +20,7 @@ import { dbStats, renderDbPanel, vacuum } from "./db.js";
 import { collectStats, renderStatsPanel, writeStatsReport, type StatsPeriod, type StatsScope } from "./stats.js";
 import { isShellTool, parseShellCommand } from "./status-render.js";
 import { showSessionPicker } from "./messages.js";
-import { clampText, copyTextButton, esc, markdownToHtml, sessionHeader, threadOpts, truncate } from "./util.js";
+import { clampText, copyTextButton, esc, markdownToHtml, sessionHeader, shortSessionId, threadOpts, truncate } from "./util.js";
 import { assistantText, buildLastTurnCard, contextItems } from "./syncview.js";
 import { cancelAutoRetry, notePromptSent } from "./autoretry.js";
 import { clearRetryNotice } from "./events.js";
@@ -45,6 +45,7 @@ const PREFIXES = [
   "stats:",
   "settings:",
   "use:",
+  "target:",
   "spick:",
   "del:",
   "delsessions:",
@@ -1166,8 +1167,45 @@ async function handleCopy(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numb
   ).catch((err) => console.warn("[callbacks]", err?.message ?? err));
 }
 
+async function handleTargetPick(
+  deps: BotDeps,
+  cq: TelegramCallbackQuery,
+  chatId: number,
+  threadId: number | undefined,
+  messageId: number | undefined,
+  data: string,
+): Promise<void> {
+  await deps.tg.answerCallbackQuery(cq.id).catch(() => {});
+  const sid = data.slice("target:".length);
+  const route = deps.store.routeKey(chatId, threadId);
+  if (sid === "cancel") {
+    deps.pendingTargetByRoute?.delete(route);
+    if (messageId !== undefined) {
+      await deps.tg.editRichMessage(chatId, messageId, "🎯 Objetivo cancelado.", { reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    }
+    return;
+  }
+  const s = deps.store.findSessionById(sid);
+  if (!s) {
+    await deps.tg.answerCallbackQuery(cq.id, "Sesión no disponible", { show_alert: true }).catch(() => {});
+    return;
+  }
+  deps.pendingTargetByRoute?.set(route, { chatId, threadId, sessionId: sid, at: Date.now() });
+  const name = (s.topicTitle ?? s.directory?.split("/").pop() ?? "sesión").slice(0, 60);
+  if (messageId !== undefined) {
+    await deps.tg.editRichMessage(
+      chatId,
+      messageId,
+      `🎯 Próximo prompt → <b>${esc(name)}</b> · <code>ID: ${esc(shortSessionId(sid))}</code>
+<i>Se enviará a esa sesión y luego se olvidará.</i>`,
+      { reply_markup: { inline_keyboard: [[{ text: "❌ Cancelar", callback_data: "target:cancel" }]] } },
+    ).catch((err) => console.warn("[callbacks] target edit failed", err?.message ?? err));
+  }
+}
+
 export const CALLBACK_DISPATCH: Record<string, CallbackHandler> = {
   "activity:": handleActivityToggle,
+  "target:": handleTargetPick,
   "editfile:": handleEditFile,
   "readfile:": handleReadFile,
   "resources:": handleResourcesToggle,
@@ -1367,7 +1405,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   if (!admin && deps.permissions?.isReadOnly(routeKey)) {
     const mutating = [
       "panel:stop", "panel:bg", "panel:new", "retry:", "runcmd:", "botcmd:", "cmd:", "set:", "cycle:", "preset:",
-      "profile:", "model:", "agent:", "variant:", "qswitch:", "use:", "del:", "delsessions:", "delconfirm:",
+      "profile:", "model:", "agent:", "variant:", "qswitch:", "use:", "target:", "del:", "delsessions:", "delconfirm:",
       "connect:", "mcp:", "stage:", "unstage:", "commit:", "branch:", "worktree:", "vcs:", "perm:",
       "permui:", "permthread:", "formreply:", "goal:", "edit:", "edits:", "spick:",
     ];

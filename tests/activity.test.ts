@@ -11,6 +11,28 @@ import {
   updateToolDetail,
 } from "../src/activity.js";
 
+describe("activity copy and subagents", () => {
+  test("uses correct Spanish when older thoughts are dropped", () => {
+    const a = createTurnActivity();
+    for (let i = 0; i < 20; i++) recordThought(a, "x".repeat(300), { at: 1000 + i });
+    const out = renderActivity(a, "high", true, 2000, true);
+    expect(out).toContain("Más entradas anteriores");
+    expect(out).not.toContain("Más anteriores");
+  });
+
+  test("renders subagent calls as a readable grouped block", () => {
+    const a = createTurnActivity();
+    const input = JSON.stringify({ agent: "general", description: "Redactar reales y polinomios", prompt: "Escribe UN archivo JSON con 9 lecciones nuevas" });
+    recordTool(a, "subagent", input, { toolId: "s1" });
+    finishTool(a, "s1", true, { at: 8300 });
+    const out = renderActivity(a, "medium", true, 8300, true);
+    expect(out).toContain("🤖 Subagentes (1)");
+    expect(out).toContain("Redactar reales y polinomios");
+    expect(out).toContain("general");
+    expect(out).not.toContain('{"agent"');
+  });
+});
+
 describe("form activity", () => {
   test("renders a question form as question + options, not raw JSON", () => {
     const a = createTurnActivity();

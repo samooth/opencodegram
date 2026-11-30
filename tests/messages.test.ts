@@ -46,6 +46,7 @@ function makeHarness(opts: { session?: ChatSession; getFileFails?: boolean } = {
     pendingPermissions: new Map(),
     pendingForms: new Map(),
     pendingFormsById: new Map(),
+    pendingTargetByRoute: new Map(),
     awaitingReason: new Map(),
     messageToSession: store.messageToSession,
     modelListByChat: new Map(),
@@ -153,6 +154,27 @@ describe("group media gating", () => {
     expect(prompts.length).toBe(1);
     // Text files are copied into the session dir and referenced in the prompt.
     expect(String(prompts[0].text)).toContain("Archivos adjuntos");
+  });
+
+  test("a targeted session receives the next prompt", async () => {
+    const target = makeSession();
+    target.sessionId = "ses_target";
+    const active = makeSession();
+    const { deps, prompts } = makeHarness({ session: active });
+    deps.store.sessionsById.set(active.sessionId, active);
+    deps.store.rememberActiveRoute(GROUP, undefined, active.sessionId);
+    deps.store.sessionsById.set(target.sessionId, target);
+    deps.pendingTargetByRoute.set(deps.store.routeKey(GROUP, undefined), {
+      chatId: GROUP, sessionId: target.sessionId, at: Date.now(),
+    });
+    const activated: string[] = [];
+    deps.sessions.activateSession = async (_chat: number, sid: string) => { activated.push(sid); return target; };
+    const message = msg({ text: "@bot sigue con esto" });
+    await withFetch(() => handleMessage(deps, message));
+    expect(activated).toEqual([target.sessionId]);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0].text).toContain("sigue con esto");
+    expect(deps.pendingTargetByRoute.size).toBe(0);
   });
 
   test("a failed transcription is reported and the ogg is never sent to OpenCode", async () => {

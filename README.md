@@ -115,6 +115,7 @@ sets `env_file: ".env"`. Extra process-level variables can be added to its
 | Session tools | `/diff`, `/context`, `/sync`, `/compact`, `/usage`, `/todos`, `/search` |
 | Project | `/vcs`, `/branches`, `/branch`, `/stage`, `/unstage`, `/commit`, `/worktrees`, `/worktree`, `/forms`, `/formreply`, `/mcp` |
 | Chat | `/settings`, `/permissions`, `/commands`, `/ops`, `/web`, `/buttons`, `/unlink`, `/stats` |
+| Routing | `/target` — elige la sesión para el siguiente prompt (sin cambiar la pestaña) |
 | Background | `/bg` (`/background`), `/widget` |
 
 Full reference: [docs/COMMANDS.md](docs/COMMANDS.md). Almost all of them can

@@ -84,6 +84,8 @@ export type BotDeps = {
   pendingModelByChat: Map<string, { id: string; providerID: string; variant?: string } | null>;
   /** Messages waiting for the user to pick a session (groups with several). */
   pendingGroupPrompts: Map<string, { text: string; files?: Array<{ uri: string; name: string }>; at: number }>;
+  /** One-shot session chosen for the next prompt in a route. */
+  pendingTargetByRoute: Map<string, { chatId: number; threadId?: number; sessionId: string; at: number }>;
   audit: (action: string, detail: string) => void;
   /** Structured per-session trace for diagnosing multi-session routing. */
   sessionTrace?: (event: string, fields: Record<string, unknown>) => void;

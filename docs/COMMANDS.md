@@ -5,6 +5,8 @@
 - `/start`, `/help`, `/status`, `/session` — panel and active session.
 - `/sessions [page]` — list and switch sessions.
 - `/use [session_id]` — switch by ID; without ID shows the list.
+- `/target` — show a card of active sessions in this chat/topic; tap one to send
+  the **next prompt** there (one-shot, does not change the tab’s active session).
 - `/new` — create a session in a new topic (or the current topic).
 - `/stop`, `/abort` — stop the active turn.
 - `/cancel` — cancel a pending action (permission reason, active turn).

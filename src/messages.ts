@@ -178,6 +178,7 @@ export async function showSessionPicker(
   chatId: number,
   threadId: number | undefined,
   page: number,
+  opts?: { mode?: "use" | "target" },
 ): Promise<void> {
   const { store, tg, oc } = deps;
   const candidates = [...store.activeSessionByRoute.entries()]
@@ -218,7 +219,7 @@ export async function showSessionPicker(
       } catch { /* ignore */ }
     }
     title = (title ?? sid.slice(0, 12)).slice(0, 40);
-    rows.push([{ text: title, callback_data: `use:${sid}` }]);
+    rows.push([{ text: title, callback_data: `${opts?.mode === "target" ? "target" : "use"}:${sid}` }]);
   }
 
   if (totalPages > 1) {
@@ -232,7 +233,9 @@ export async function showSessionPicker(
 
   await tg.sendRichMessage(
     chatId,
-    `🤖 <h3>¿A qué sesión respondo?</h3>\n<p><i>${total} sesiones activas. Elige una.</i></p>`,
+    opts?.mode === "target"
+      ? `🎯 <h3>Próximo prompt → sesión</h3>\n<p><i>Elige una sesión; tu siguiente mensaje irá ahí.</i></p>`
+      : `🤖 <h3>¿A qué sesión respondo?</h3>\n<p><i>${total} sesiones activas. Elige una.</i></p>`,
     { ...threadOpts(threadId), reply_markup: { inline_keyboard: rows } },
   ).catch(() => {});
 }
@@ -279,6 +282,20 @@ async function resolveSessionForMessage(
       .catch(() => {});
     deps.sessionTrace?.("route.reply.missing", { chatId, threadId: replyThread, sessionId: repliedSessionId });
     return { asked: true };
+  }
+
+  // 1b) One-shot target chosen with /target: the next prompt in this route
+  // goes to that session, without changing the tab's active session.
+  const route = store.routeKey(chatId, replyThread);
+  const pendingTarget = deps.pendingTargetByRoute?.get(route);
+  if (pendingTarget && Date.now() - pendingTarget.at < 10 * 60_000) {
+    deps.pendingTargetByRoute.delete(route);
+    const targeted = store.findSessionById(pendingTarget.sessionId);
+    if (targeted) {
+      try { await activateSession(chatId, targeted.sessionId, true, replyThread); } catch { /* keep the in-memory target */ }
+      deps.sessionTrace?.("route.target", { chatId, threadId: replyThread, sessionId: targeted.sessionId });
+      return { session: store.findSessionById(targeted.sessionId) ?? targeted };
+    }
   }
 
   // 2) Active session for this exact route.

@@ -20,7 +20,7 @@ import * as statsCmds from "./stats.js";
 const {
   cmd_status, cmd_new, cmd_stop, cmd_bg, cmd_fork, cmd_rename, cmd_archive, cmd_unarchive,
   cmd_delete, cmd_compact, cmd_context, cmd_usage, cmd_sync, cmd_running_sessions, cmd_search,
-  cmd_use, cmd_diff,
+  cmd_use, cmd_target, cmd_diff,
 } = sessionsCmds;
 const { cmd_file, cmd_ls, cmd_find, cmd_zip, cmd_read, cmd_tree } = filesCmds;
 const { cmd_vcs, cmd_branches, cmd_stage, cmd_unstage, cmd_commit, cmd_worktree } = vcsCmds;
@@ -38,7 +38,7 @@ export const KNOWN_COMMANDS = new Set([
   "agent", "agents", "skill", "skills", "fork", "rename", "archive", "unarchive",
   "delete", "deletesessions", "diff", "context", "compact", "buttons", "retry", "todos", "unlink", "cancel",
   "vcs", "mcp", "branches", "branch", "stage", "unstage", "commit", "worktrees",
-  "worktree", "usage", "forms", "formreply", "sync", "use", "stats", "widget",
+  "worktree", "usage", "forms", "formreply", "sync", "use", "target", "stats", "widget",
 ]);
 
 export type CommandHandler = (
@@ -109,6 +109,7 @@ COMMANDS.set("cancel", cmd_cancel);
 COMMANDS.set("running", cmd_running_sessions);
 COMMANDS.set("sessions", cmd_running_sessions);
 COMMANDS.set("use", cmd_use);
+COMMANDS.set("target", cmd_target);
 COMMANDS.set("widget", cmd_widget);
 COMMANDS.set("stats", cmd_stats);
 

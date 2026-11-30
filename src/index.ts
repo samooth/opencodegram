@@ -267,6 +267,7 @@ async function main() {
     modelListByChat,
     pendingModelByChat,
     pendingGroupPrompts: new Map(),
+    pendingTargetByRoute: new Map(),
     audit,
     sessionTrace,
   };

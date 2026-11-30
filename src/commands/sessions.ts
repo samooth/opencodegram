@@ -511,6 +511,12 @@ export async function cmd_running_sessions(deps: BotDeps, chatId: number, thread
   return false;
 }
 
+export async function cmd_target(deps: BotDeps, chatId: number, threadId: number | undefined, _text: string, _send: SendFn, _userId?: number): Promise<boolean | void> {
+  const { showSessionPicker } = await import("../messages.js");
+  await showSessionPicker(deps, chatId, threadId, 0, { mode: "target" });
+  return true;
+}
+
 export async function cmd_use(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/use" || text.startsWith("/use ")) {

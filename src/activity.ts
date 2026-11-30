@@ -54,6 +54,11 @@ export function toolCategory(name: string): ActivityKind {
   return "tool";
 }
 
+function isSubagentTool(name: string): boolean {
+  const n = (name || "").toLowerCase();
+  return n.includes("subagent") || n === "task" || n === "agent";
+}
+
 function labelFor(name: string, kind: ActivityKind): string {
   switch (kind) {
     case "thought": return "Pensamiento";
@@ -61,7 +66,7 @@ function labelFor(name: string, kind: ActivityKind): string {
     case "search": return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Búsqueda";
     case "edit": return "Edición";
     case "shell": return "Shell";
-    default: return isFormTool(name) ? "Formulario" : (name || "Herramienta");
+    default: return isFormTool(name) ? "Formulario" : isSubagentTool(name) ? "Subagente" : (name || "Herramienta");
   }
 }
 
@@ -129,7 +134,7 @@ export function recordTool(a: TurnActivity, name: string, input: string, opts: {
   return push(a, {
     kind,
     label: labelFor(name, kind),
-    detail: isFormTool(name) ? input : toolDetail(kind, input),
+    detail: isFormTool(name) || isSubagentTool(name) ? input : toolDetail(kind, input),
     at,
     open: true,
     toolId: opts.toolId,
@@ -178,6 +183,22 @@ function parseFormQuestions(input: string): FormQuestion[] | undefined {
     // Not JSON — fall through to the generic tool detail.
   }
   return undefined;
+}
+
+/** Readable HTML for a spawned subagent instead of its raw JSON input. */
+function subagentDetailHtml(input: string, cap: number): string {
+  try {
+    const parsed = JSON.parse(input) as Record<string, unknown>;
+    const agent = String(parsed.agent ?? parsed.agent_type ?? "").trim();
+    const description = String(parsed.description ?? "").trim();
+    const prompt = String(parsed.prompt ?? "").trim().replace(/\s+/g, " ");
+    return [
+      `<p>${description ? `<b>${esc(truncate(description, 120))}</b>` : "<b>Subagente</b>"}${agent ? ` · <code>${esc(truncate(agent, 40))}</code>` : ""}</p>`,
+      prompt ? `<p><i>${esc(truncate(prompt, Math.max(cap, 160)))}</i></p>` : "",
+    ].filter(Boolean).join("");
+  } catch {
+    return "";
+  }
 }
 
 /** Rich HTML for the form question and its options (already escaped inside). */
@@ -273,8 +294,19 @@ export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbo
     const thoughtBudget = expanded ? 1800 : 1400;
     let kept = lines;
     while (kept.length > 1 && kept.join("").length > thoughtBudget) kept = kept.slice(1);
-    const detail = (kept.length !== lines.length ? "<p><i>Más anteriores</i></p>" : "") + kept.join("");
+    const detail = (kept.length !== lines.length ? "<p><i>Más entradas anteriores</i></p>" : "") + kept.join("");
     blocks.push({ head: `💭 Pensamientos (${thoughts.length})`, detail, expandable: true });
+  }
+
+  // Spawned subagents get one readable block instead of a wall of raw JSON.
+  const subagents = visible.filter((e) => isSubagentTool(e.toolName ?? e.label));
+  if (subagents.length) {
+    const lines = subagents.map((e) => {
+      const status = e.ok === true ? " ✅" : e.ok === false ? " ❌" : e.open ? " ⏳" : "";
+      const duration = fmtDuration(e.durationMs ?? Math.max(0, now - e.at));
+      return `<p><b>Subagente</b> · ${duration}${status}</p>${subagentDetailHtml(e.detail, detailCap) || detailPara(e.detail, detailCap)}`;
+    });
+    blocks.push({ head: `🤖 Subagentes (${subagents.length})`, detail: lines.join(""), expandable: true });
   }
 
   // Every shell call of the turn goes into ONE terminal-like block, no matter
@@ -284,7 +316,7 @@ export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbo
   let i = 0;
   while (i < visible.length) {
     const e = visible[i];
-    if (e.kind === "shell" || e.kind === "thought" || e.kind === "edit" || e.label === "skill" || isBusCallText(e.detail) || isBusToolName(e.label)) { i++; continue; }
+    if (e.kind === "shell" || e.kind === "thought" || e.kind === "edit" || isSubagentTool(e.toolName ?? e.label) || e.label === "skill" || isBusCallText(e.detail) || isBusToolName(e.label)) { i++; continue; }
     if (e.kind === "read" || e.kind === "search") { i++; continue; }
     if (isFormTool(e.toolName ?? e.label)) {
       // Forms arrive as a JSON `questions` array: render the question and its
@@ -329,7 +361,7 @@ export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbo
   const budget = expanded ? 1800 : 1400;
   let kept = blocks;
   while (kept.length > 1 && renderBody(kept).length > budget) kept = kept.slice(1);
-  if (kept.length !== blocks.length) kept = [{ head: "<i>Más anteriores</i>", detail: "" }, ...kept];
+  if (kept.length !== blocks.length) kept = [{ head: "<i>Más entradas anteriores</i>", detail: "" }, ...kept];
 
   return renderBody(kept);
 }

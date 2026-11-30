@@ -47,6 +47,21 @@ function makeDeps() {
   return deps;
 }
 
+describe("target picker", () => {
+  test("selecting a session keeps it for the next prompt", async () => {
+    const deps = makeDeps();
+    deps.pendingTargetByRoute = new Map();
+    const s = { sessionId: "ses_target", topicTitle: "Zigai", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    const edited: string[] = [];
+    deps.tg.editRichMessage = async (_c: number, _m: number, html: string) => { edited.push(html); return { message_id: 5 }; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "target:ses_target" } as any;
+    await handleCallback(deps, cq);
+    expect(deps.pendingTargetByRoute.get(deps.store.routeKey(123, undefined))?.sessionId).toBe("ses_target");
+    expect(edited[0]).toContain("Zigai");
+  });
+});
+
 describe("edits toggle", () => {
   test("block:edits flips the inline section and refreshes the card", async () => {
     const deps = makeDeps();
