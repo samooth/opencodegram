@@ -416,6 +416,26 @@ describe("subagents in the card", () => {
 });
 
 describe("live answer section", () => {
+  test("ignores untagged answers from older turns", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const blocks = [
+      { kind: "answer", html: "<p>respuesta vieja sin turno</p>", text: "respuesta vieja sin turno", at: 1 },
+      { kind: "answer", html: "<p>respuesta de este turno</p>", text: "respuesta de este turno", at: 2, turn: 7 },
+    ];
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showPartialText: true }) as any,
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [], getTranscript: () => blocks } as any,
+      transcript,
+    } as any);
+    await status.publishCard(7, makeSession({ statusFinished: false, statusMessageId: 5, turnSeq: 7 }));
+    const html = published[0]?.extraTop ?? "";
+    expect(html).toContain("respuesta de este turno");
+    expect(html).not.toContain("respuesta vieja sin turno");
+  });
+
   test("accumulates completed and streaming answers below the shell with a toggle", async () => {
     const published: any[] = [];
     const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;

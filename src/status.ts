@@ -40,8 +40,10 @@ function renderSubagentBlock(s: ChatSession, store: SessionStore | undefined): s
  */
 function liveAnswerHtml(s: ChatSession, store: SessionStore | undefined, cap: number): { html: string; preview: string } | undefined {
   const blocks = store?.getTranscript?.(s.sessionId) ?? [];
+  // Only blocks explicitly stamped with this turn. Untagged answers come from
+  // older/restored turns and otherwise show up in every new card.
   const parts = blocks
-    .filter((b) => b.kind === "answer" && (b.turn === undefined || b.turn === s.turnSeq))
+    .filter((b) => b.kind === "answer" && s.turnSeq !== undefined && b.turn === s.turnSeq)
     .map((b) => b.text.trim())
     .filter(Boolean);
   const streaming = s.buffer?.trim() ?? "";

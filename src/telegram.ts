@@ -97,7 +97,10 @@ export function isHeaderOnlyRichMessage(html: string): boolean {
     .trim();
   const paragraphs = (body.match(/<p\b/g) ?? []).length;
   if (paragraphs !== 1 || /<\/?(?:blockquote|h[1-6]|pre|table|ul|ol|hr)\b/i.test(body)) return false;
-  return /ses_[a-z0-9]+/i.test(body) && body.replace(/<[^>]+>/g, "").trim().length <= 120;
+  // Cards show `ID: d86705` now; older ones used `ses_de64`. Accept both so a
+  // lone header is never published as an empty Telegram message.
+  const hasSessionId = /<code>(?:ID:\s*[0-9a-f]{6}|ses_[a-z0-9]+)<\/code>/i.test(body);
+  return hasSessionId && body.replace(/<[^>]+>/g, "").trim().length <= 120;
 }
 
 function stripDraftOnlyRichBlocks(html: string): string {
