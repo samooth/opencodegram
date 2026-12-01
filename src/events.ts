@@ -1608,9 +1608,14 @@ export async function handleEvent(event: { type: string; data?: unknown }, deps:
         deps.store.rememberSubagent(parentId, sessionId, (sess as { title?: string })?.title);
       }
       const parentChat = parentId ? deps.store.resolveChatId(parentId) : undefined;
+      // Subagent cards belong in the same topic as the parent session, but the
+      // parent must keep ownership of the route (one session per chat:thread).
+      const parentThread = parentId ? (deps.store.resolveThreadId(parentId) ?? undefined) : undefined;
       if (parentChat !== undefined) {
         deps.store.rememberSessionChat(sessionId, parentChat);
         deps.store.rememberLastChat(sessionId, parentChat);
+        deps.store.rememberDelivery(sessionId, parentChat, parentThread);
+        if (parentThread !== undefined) deps.store.threadBySession.set(sessionId, parentThread);
         const cs: ChatSession = {
           sessionId,
           directory: (sess as { location?: { directory?: string }; directory?: string })?.location?.directory
@@ -1622,6 +1627,8 @@ export async function handleEvent(event: { type: string; data?: unknown }, deps:
           toolCallDetails: [],
           stopped: false,
           targetChatId: parentChat,
+          targetThreadId: parentThread,
+          threadId: parentThread,
           cotBuffer: "",
           cotCount: 0,
           topicTitle: (sess as { title?: string })?.title,
@@ -1635,6 +1642,16 @@ export async function handleEvent(event: { type: string; data?: unknown }, deps:
   const knownChild = sessionId ? deps.store.findSessionById(sessionId) : undefined;
   if (knownChild?.parentId) {
     deps.store.rememberSubagent(knownChild.parentId, knownChild.sessionId, knownChild.topicTitle);
+    // Children registered before this fix (or before a restart) also need the
+    // parent's topic, without taking over its route.
+    const parentChat = deps.store.resolveChatId(knownChild.parentId);
+    const parentThread = deps.store.resolveThreadId(knownChild.parentId) ?? undefined;
+    if (parentChat !== undefined) deps.store.rememberDelivery(knownChild.sessionId, parentChat, parentThread);
+    if (parentThread !== undefined) {
+      knownChild.targetThreadId ??= parentThread;
+      knownChild.threadId ??= parentThread;
+      deps.store.threadBySession.set(knownChild.sessionId, parentThread);
+    }
   }
   logger.debug("events", e.type, JSON.stringify(e.data ?? {}).slice(0, 300));
   const _item = e.data?.item as { type?: string; payload?: { text?: string } } | undefined;

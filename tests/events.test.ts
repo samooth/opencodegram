@@ -44,6 +44,34 @@ function makeDeps() {
   return { deps, store };
 }
 
+describe("subagent thread inheritance", () => {
+  test("an already known child also inherits the parent topic", async () => {
+    const { deps, store } = makeDeps();
+    const parent = { sessionId: "ses_parent2", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    store.sessionsById.set(parent.sessionId, parent);
+    store.rememberDelivery(parent.sessionId, -100, 555);
+    const child = { sessionId: "ses_child_known", parentId: parent.sessionId, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    store.sessionsById.set(child.sessionId, child);
+    await handleEvent({ type: "session.idle", data: { sessionID: child.sessionId } }, deps);
+    expect(store.resolveThreadId(child.sessionId)).toBe(555);
+    expect(child.targetThreadId).toBe(555);
+  });
+
+  test("a child session is delivered to the parent topic without taking its route", async () => {
+    const { deps, store } = makeDeps();
+    const parent = { sessionId: "ses_parent", topicTitle: "Padre", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    store.sessionsById.set(parent.sessionId, parent);
+    store.rememberDelivery(parent.sessionId, -100, 777);
+    store.rememberActiveRoute(-100, 777, parent.sessionId);
+    deps.oc.client.session.get = async () => ({ data: { id: "ses_child_thread", parentID: parent.sessionId, title: "Hijo" } });
+    await handleEvent({ type: "session.idle", data: { sessionID: "ses_child_thread" } }, deps);
+    expect(store.resolveChatId("ses_child_thread")).toBe(-100);
+    expect(store.resolveThreadId("ses_child_thread")).toBe(777);
+    expect(store.findSessionById("ses_child_thread")?.targetThreadId).toBe(777);
+    expect(store.getActiveSession(-100, 777)?.sessionId).toBe(parent.sessionId);
+  });
+});
+
 describe("retry notices", () => {
   test("retry-scheduled notice carries the session header", async () => {
     const { deps, store } = makeDeps();
