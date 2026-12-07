@@ -245,8 +245,11 @@ describe("group media gating", () => {
     const document = { file_id: "d2", file_unique_id: "du2", file_name: "nota.txt" };
     await withFetch(() => handleMessage(deps, msg({ document, reply_to_message: { message_id: 5, from: { id: 999 } } })));
     expect(prompts.length).toBe(1);
-    // Text files are copied into the session dir and referenced in the prompt.
-    expect(String(prompts[0].text)).toContain("Archivos adjuntos");
+    // Bot-local attachments are sent as real file attachments; no server-side
+    // session-directory copy or extra "read this file" prompt rewriting is needed.
+    expect(Array.isArray(prompts[0].files)).toBe(true);
+    expect((prompts[0].files as unknown[]).length).toBe(1);
+    expect(String(prompts[0].text)).not.toContain("Archivos adjuntos");
   });
 
   test("a targeted session receives the next prompt", async () => {

@@ -5,6 +5,7 @@ import { buildGlobalAllowed } from "./permissions.js";
 import type { ThreadRole } from "./permissions.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { BotDeps, SendFn } from "./context.js";
 import type { Config } from "./config.js";
 import type { SettingsStore } from "./settings.js";
@@ -29,6 +30,7 @@ export type DownloadedAttachments = {
 
 /**
  * Download all attachments of a Telegram message into /tmp/opencode/attachments.
+ * Bot-local files are later sent to OpenCode as inline `data:` attachments.
  * Performs voice transcription when enabled. Throws on download failure.
  */
 export async function downloadAttachments(
@@ -47,9 +49,9 @@ export async function downloadAttachments(
 
   let mediaToAttach: Array<{ uri: string; name: string; source?: { type: string; uri: string } }> = [];
   const voiceAttachments: Array<{ uri: string; name: string }> = [];
-  // Downloaded attachments are handed to OpenCode as file:// URIs. Keep only
-  // known-safe extensions; anything else (executables, scripts, unknown) is
-  // stored as .bin so it can never be mistaken for something runnable.
+  // Downloaded attachments are read by the bot and sent to OpenCode inline.
+  // Keep only known-safe extensions; anything else (executables, scripts,
+  // unknown) is stored as .bin so it can never be mistaken for runnable code.
   const SAFE_ATTACHMENT_EXT = new Set([
     "txt", "md", "markdown", "json", "jsonl", "csv", "tsv", "yaml", "yml", "toml", "xml", "html", "htm", "css",
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "rtf", "epub",
@@ -88,7 +90,8 @@ export async function downloadAttachments(
     const name = safeAttachmentName(rawName, fileId);
     const path = join(dir, name);
     await writeFile(path, buf);
-    return { uri: `file://${path}`, name, source: { type: "uri", uri: `file://${path}` } };
+    const uri = pathToFileURL(path).href;
+    return { uri, name, source: { type: "uri", uri } };
   };
 
   if (Array.isArray(msg.photo) && msg.photo.length) {
@@ -119,7 +122,7 @@ export async function downloadAttachments(
     try {
       const transcripts: string[] = [];
       for (const attachment of voiceAttachments) {
-        const filePath = attachment.uri.replace(/^file:\/\//, "");
+        const filePath = fileURLToPath(attachment.uri);
         const transcript = await transcribeFileStreaming(filePath, config, async (partial) => {
           if (progressMsg?.message_id) {
             const text = `🎤 Transcribiendo…\n<blockquote>${esc(clampText(partial, 3500))}</blockquote>`;
@@ -787,36 +790,10 @@ export async function handleMediaMessage(
     await send("🤖 <h3>No hay sesión activa</h3>\n<p><i>Crea una nueva o elige una existente para empezar.</i></p>", { reply_markup: { inline_keyboard: [[{ text: "➕ Nueva sesión aquí", callback_data: "panel:new" }, { text: "📂 Sesiones", callback_data: "panel:sessions" }]] } } );
     return;
   }
-  // Copy downloaded attachments into the session directory so OpenCode can read
-  // them (it only reads files under the session's working directory).
-  if (!s.directory) {
-    try {
-      const res = await oc.client.session.get({ sessionID: s.sessionId }) as { location?: { directory?: string }; directory?: string };
-      s.directory = res?.location?.directory ?? res?.directory;
-    } catch (err) {
-      console.warn("[media] could not resolve session dir", err);
-    }
-  }
-  if (s.directory) {
-    const { copyFile, mkdir: mkdirAsync } = await import("node:fs/promises");
-    const { basename: bn, join: jn } = await import("node:path");
-    await mkdirAsync(s.directory, { recursive: true }).catch((e) => console.warn("[media] mkdir failed", e));
-    for (const att of mediaToAttach) {
-      const srcPath = att.uri.replace(/^file:\/\//, "");
-      const destPath = jn(s.directory, bn(srcPath));
-      if (srcPath === destPath) continue; // already in session dir
-      try {
-        await copyFile(srcPath, destPath);
-        att.uri = `file://${destPath}`;
-        const withSource = att as typeof att & { source?: { type: string; uri: string } };
-        if (withSource.source) withSource.source.uri = `file://${destPath}`;
-      } catch (err) {
-        console.warn("[media] could not copy to session dir", srcPath, err);
-      }
-    }
-  } else {
-    console.warn("[media] no session directory; sending original URIs");
-  }
+  // Attachments downloaded by the bot are converted to self-contained `data:`
+  // attachments by OpenCodeBridge. Do not copy them into the session directory
+  // or rewrite `file://` paths: in Docker, bot-local `/tmp` and `/workspace`
+  // are not necessarily shared with the OpenCode server.
   let text = voiceTranscript
     ? ((msg.caption ?? "").trim() ? `${(msg.caption ?? "").trim()}\n\n${voiceTranscript}` : voiceTranscript)
     : ((msg.caption ?? "").trim() || (msg.photo ? "¿Qué hay en esta imagen?" : "Analiza este archivo"));
@@ -840,41 +817,11 @@ export async function handleMediaMessage(
       // ignore
     }
   }
-  // Text attachments: copy into the session directory and reference by
-  // relative path in the prompt, so OpenCode reads them with its own tools
-  // (more reliable than inlining, and avoids bloating the prompt).
-  const TEXT_EXTS = new Set([".md", ".txt", ".json", ".ts", ".js", ".py", ".yaml", ".yml", ".toml", ".csv", ".xml", ".html", ".css", ".sh", ".log"]);
-  const { extname: extOf, basename: bnOf } = await import("node:path");
-  const refPaths: string[] = [];
-  const remaining: typeof mediaToAttach = [];
-  for (const att of mediaToAttach) {
-    const ext = extOf(att.uri.replace(/^file:\/\//, "")).toLowerCase();
-    if (TEXT_EXTS.has(ext) && s.directory) {
-      const srcPath = att.uri.replace(/^file:\/\//, "");
-      const destPath = (await import("node:path")).join(s.directory, bnOf(srcPath));
-      if (srcPath === destPath) {
-        // Already in the session directory; just reference it.
-        refPaths.push(bnOf(srcPath));
-        continue;
-      }
-      try {
-        const { copyFile, mkdir: mkdirAsync } = await import("node:fs/promises");
-        await mkdirAsync(s.directory, { recursive: true }).catch(() => {});
-        await copyFile(srcPath, destPath);
-        refPaths.push(bnOf(srcPath));
-        continue;
-      } catch (err) {
-        console.warn("[media] could not copy text file to session dir", att.name, err);
-      }
-    }
-    remaining.push(att);
-  }
-  if (refPaths.length) {
-    const refs = refPaths.map((r) => `- ${r}`).join("\n");
-    text = text + `\n\nArchivos adjuntos (léelos con la herramienta read):\n${refs}`;
-  }
-  mediaToAttach = remaining;
-
+  // Keep every remaining attachment as a bot-local `file://` / `data:` /
+  // remote reference. `OpenCodeBridge.prompt` inlines bot-local files before
+  // sending them; no server-side readable path or session-directory copy is
+  // required. This also avoids bloating the natural-language prompt with file
+  // contents—OpenCode receives real file attachments instead.
   await startPrompt(deps, chatId, replyThread, s, text, send, mediaToAttach);
 }
 

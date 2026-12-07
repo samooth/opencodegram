@@ -54,7 +54,7 @@ action is reachable from a button, so typing slash commands is optional.
 - **Live answer** — a collapsible 💬 Respuesta section accumulates every
   streamed answer of the turn below the virtual shell; the state icon sits next
   to the prompt and telemetry/tool stats stay at the very bottom.
-- **Tests** — 539 Bun tests across 48 files + TypeScript typecheck + build.
+- **Tests** — 543 Bun tests across 49 files + TypeScript typecheck + build.
 
 ## Quick start
 
@@ -127,6 +127,16 @@ OPENCODE_TARGET=full docker compose up -d --build
 # Or build every local flavor:
 docker buildx bake -f docker-bake.hcl all
 ```
+
+**Two projects on one VPS:** `docs/DOCKER_TWO_INSTANCES.md`. No `git stash`
+workflow; keep instance settings in ignored `.env.proj1`, `.env.proj2`, separate
+`data`, projects, container names, `COMPOSE_PROJECT_NAME`, ports and volumes.
+**Two instances require two Telegram bots/tokens.** A single cloned repo can run
+`docker compose -p proj1 --env-file .env.proj1 up -d --build` and
+`docker compose -p proj2 --env-file .env.proj2 up -d --build` with separate
+ports; defaults are unchanged. Optional Browse relay ports must also differ.
+To pull upstream changes, back up `git diff`, restore only local tracked
+`docker-compose.yml`, `git pull --ff-only`, rebuild—no `git stash pop`.
 
 Plain `docker build -f Dockerfile.opencode .` builds `minimal`; explicitly use
 `--target webdev`, `--target zig`, `--target go`, `--target rust`,

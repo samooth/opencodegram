@@ -1,8 +1,94 @@
 import { OpenCode } from "@opencode/client";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { COMMAND_LIST_CACHE_TTL_MS, SESSION_LIST_CACHE_TTL_MS } from "./constants.js";
+
+const ATTACHMENT_MIME_BY_EXT = new Map<string, string>([
+  [".txt", "text/plain"],
+  [".md", "text/markdown"],
+  [".markdown", "text/markdown"],
+  [".json", "application/json"],
+  [".jsonl", "application/x-ndjson"],
+  [".csv", "text/csv"],
+  [".tsv", "text/tab-separated-values"],
+  [".xml", "application/xml"],
+  [".html", "text/html"],
+  [".htm", "text/html"],
+  [".css", "text/css"],
+  [".pdf", "application/pdf"],
+  [".doc", "application/msword"],
+  [".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  [".xls", "application/vnd.ms-excel"],
+  [".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  [".ppt", "application/vnd.ms-powerpoint"],
+  [".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  [".odt", "application/vnd.oasis.opendocument.text"],
+  [".rtf", "application/rtf"],
+  [".epub", "application/epub+zip"],
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+  [".bmp", "image/bmp"],
+  [".svg", "image/svg+xml"],
+  [".ico", "image/x-icon"],
+  [".heic", "image/heic"],
+  [".mp3", "audio/mpeg"],
+  [".wav", "audio/wav"],
+  [".ogg", "audio/ogg"],
+  [".m4a", "audio/mp4"],
+  [".aac", "audio/aac"],
+  [".flac", "audio/flac"],
+  [".opus", "audio/opus"],
+  [".webm", "video/webm"],
+  [".mp4", "video/mp4"],
+  [".mov", "video/quicktime"],
+  [".avi", "video/x-msvideo"],
+  [".mkv", "video/x-matroska"],
+  [".zip", "application/zip"],
+  [".gz", "application/gzip"],
+  [".tar", "application/x-tar"],
+  [".bz2", "application/x-bzip2"],
+  [".xz", "application/x-xz"],
+  [".7z", "application/x-7z-compressed"],
+  [".tgz", "application/gzip"],
+  [".log", "text/plain"],
+  [".patch", "text/plain"],
+  [".diff", "text/plain"],
+  [".sql", "text/plain"],
+  [".proto", "text/plain"],
+  [".graphql", "text/plain"],
+  [".ipynb", "application/x-ipynb+json"],
+]);
+
+/**
+ * Convert a bot-local `file://` attachment into a self-contained OpenCode
+ * `data:` attachment. This is what makes Docker work when bot + OpenCode are
+ * separate containers, or OpenCode is on a remote VPS: no shared volume or
+ * server-readable `/tmp`/`/workspace` path is required. Pass through inline and
+ * remote attachments; reject anything else instead of accidentally sending a
+ * meaningless local URI.
+ */
+export async function toOpenCodeAttachmentUri(uri: string, name?: string): Promise<string> {
+  if (uri.startsWith("data:")) return uri;
+  if (uri.startsWith("http://") || uri.startsWith("https://")) return uri;
+  if (!uri.startsWith("file://")) throw new Error(`Unsupported attachment URI: ${uri}`);
+
+  const path = fileURLToPath(uri); // rejects relative/non-file URLs instead of leaking local paths
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(path);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Unable to read attachment in bot: ${uri}: ${msg}`);
+  }
+  const mime = ATTACHMENT_MIME_BY_EXT.get(extname(name || path).toLowerCase()) ?? "application/octet-stream";
+  return `data:${mime};base64,${bytes.toString("base64")}`;
+}
 
 export function resolveServerPassword(): string | undefined {
   if (process.env.OPENCODE_SERVER_PASSWORD) return process.env.OPENCODE_SERVER_PASSWORD;
@@ -124,7 +210,17 @@ export class OpenCodeBridge {
   }
 
   async prompt(sessionId: string, text: string, files?: Array<{ uri: string; name?: string }>) {
-    return this.client.session.prompt({ sessionID: sessionId, text, files });
+    const preparedFiles = files
+      ? await Promise.all(files.map(async (file) => {
+          if (!file.uri.startsWith("file://")) return file;
+          return {
+            ...file,
+            uri: await toOpenCodeAttachmentUri(file.uri, file.name),
+            source: { type: "inline" as const },
+          };
+        }))
+      : undefined;
+    return this.client.session.prompt({ sessionID: sessionId, text, files: preparedFiles });
   }
 
   async switchModel(sessionId: string, model: { id: string; providerID: string; variant?: string }) {

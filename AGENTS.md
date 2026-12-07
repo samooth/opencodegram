@@ -166,7 +166,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (539 tests across 48 files):
+`bun test` covers (543 tests across 49 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to
@@ -220,6 +220,11 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 - `tests/messages.test.ts` — group media gating (photos/documents/voice in
   groups and private chats), commands addressed to other bots and an
   end-to-end `/ls` through the real file browser.
+- `tests/opencode-attachments.test.ts` — bot-local `file://` attachments are
+  read in the bot and sent to OpenCode as self-contained inline `data:` files,
+  without shared session-directory volumes; remote/data attachments and URI
+  errors. `messages` verifies real attachments reach OpenCode without rewriting
+  paths or adding `Archivos adjuntos` prompt scaffolding.
 - `tests/resources.test.ts` — resource-block rendering and cache.
 - `tests/readcache.test.ts` — text-read LRU cache.
 - `tests/tok-speed.test.ts` — accumulated turn tokens and streamed-window speed.
