@@ -146,6 +146,26 @@ describe("handleCallback", () => {
     expect(edited[1][2]).toContain("Panel");
   });
 
+  test("new:confirm asks which repository to use instead of creating immediately", async () => {
+    mkdirSync(join(root, "project"));
+    const deps = makeDeps();
+    const edited: any[] = [];
+    const sent: any[] = [];
+    let created = 0;
+    deps.config.REPOS_DIRECTORY = root;
+    deps.tg.editRichMessage = async (...args: any[]) => { edited.push(args); return { message_id: args[1] }; };
+    deps.tg.sendRichMessage = async (...args: any[]) => { sent.push(args); return { message_id: 1 }; };
+    deps.sessions.createNewSession = async () => { created++; return undefined; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "new:confirm" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(created).toBe(0);
+    const picker = edited.find((args) => String(args[2]).includes("Elige el repositorio")) ?? sent.find((args) => String(args[1]).includes("Elige el repositorio"));
+    expect(picker).toBeDefined();
+    expect(JSON.stringify(picker)).toContain("repo:project");
+  });
+
   test("handles fs: callback delegation", async () => {
     const deps = makeDeps();
     deps.files.handleCallback = async () => true;

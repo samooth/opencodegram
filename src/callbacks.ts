@@ -633,12 +633,17 @@ async function handlePermUI(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
       deps.permissions.removeUser(routeKey, id);
       await deps.tg.answerCallbackQuery(cq.id, `🗑 ${deps.permissions.label(id)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     }
+  } else if (action.startsWith("removeu:")) {
+    const username = action.slice("removeu:".length);
+    if (deps.permissions.removePendingUser(routeKey, username)) {
+      await deps.tg.answerCallbackQuery(cq.id, `🗑 @${username}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    }
   } else if (action === "add") {
     // Bind the capture to this admin and expire it: a stale "add user" prompt
     // must never swallow a later message from someone else.
     deps.awaitingPermissionAdd?.set(routeKey, { chatId, threadId, at: Date.now(), requestedBy: cq.from?.id ?? 0 });
     await deps.tg.answerCallbackQuery(cq.id, "Responde con: @usuario [operator|admin]").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    await deps.tg.sendRichMessage(chatId, "Responde con <code>@usuario</code> (o el ID) y el rol, p. ej. <code>@juan operator</code> o <code>123456 admin</code>. El usuario debe haber escrito al bot o pulsado un botón antes para que conozca su @username.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.sendRichMessage(chatId, "Responde con <code>@usuario</code> (o el ID) y el rol, p. ej. <code>@juan operator</code> o <code>123456 admin</code>. Si el @ todavía no se conoce, queda pendiente y se aplica en cuanto esa persona escriba en este thread.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   } else if (action === "refresh") {
     await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
@@ -1371,6 +1376,11 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   // per-thread ACL (operator/admin) must also reach the buttons; otherwise the
   // granular permissions would only apply to typed prompts.
   const routeKey = store.routeKey(chatId, threadId);
+  // A pending @username grant is applied on the first interaction from that
+  // account, so it also works when they press a button instead of typing.
+  if (deps.permissions && userId !== undefined && cq.from?.username) {
+    deps.permissions.claimPendingUser(routeKey, userId, cq.from.username);
+  }
   const admin = isRouteAdmin(deps, chatId, threadId, userId);
   const threadAllowed = deps.permissions
     ? deps.permissions.canPrompt(routeKey, userId, allowedUsers) || deps.permissions.isReadOnly(routeKey)
@@ -1588,6 +1598,18 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   }
 
   if (cbData === "new:confirm") {
+    const repos = listRepoDirectories(deps.config);
+    if (repos.length) {
+      await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+      const keyboard: InlineKeyboard = repos.map((name) => [{ text: name, callback_data: `repo:${name}` }]);
+      const html = "Elige el repositorio para la nueva sesión:";
+      if (messageId !== undefined) {
+        await tg.editRichMessage(chatId, messageId, html, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } }).catch((err) => console.warn("[callbacks] repo picker edit failed", err?.message ?? err));
+      } else {
+        await tg.sendRichMessage(chatId, html, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } });
+      }
+      return;
+    }
     await tg.answerCallbackQuery(cq.id, "Creando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     try {
       await createNewSession(chatId, false, threadId);

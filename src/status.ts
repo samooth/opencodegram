@@ -111,23 +111,9 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     const liveState = s.stopped ? "⏹" : s.lastTurnError ? "⚠️" : "⏳";
     if (prompt?.trim()) lines.push(`<p><i>${liveState} ${esc(truncateMiddle(prompt.trim(), 100))}</i></p>`);
     // Each live section is its OWN collapsible block, so the user can follow
-    // reasoning, thoughts and tools independently as they stream in.
-    // 🧠 Razonamiento (live reasoning buffer, streamed from the model).
-    const liveReasoning = stripAgentMonologue(s.reasoningBuffer.trim());
-    if (settings.showThinking && liveReasoning) {
-      const collapsed = s.reasoningCollapsed === true;
-      lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:reasoning:${s.sessionId}">🧠 Razonamiento ${collapsed ? "▸" : "▾"}</tg-button></tg-button-row>`);
-      if (!collapsed) {
-        const tail = liveReasoning.slice(-reasoningCap);
-        lines.push(`<blockquote>${markdownToHtml(tail)}</blockquote>`);
-      } else {
-        // Keep a one-line preview: a collapsed section with zero content made
-        // the user feel reasoning/thoughts were missing entirely.
-        const preview = liveReasoning.split("\n").filter(Boolean).pop() ?? "";
-        if (preview) lines.push(`<blockquote expandable>${esc(truncateMiddle(preview, 120))}</blockquote>`);
-      }
-    }
-    // 💭 Pensamiento (compact activity: thoughts, reads, tools).
+    // thoughts, reasoning and tools independently as they stream in.
+    // 💭 Pensamiento (compact activity: thoughts, reads, tools) goes first;
+    // the model's raw reasoning stays right below it.
     const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showTools);
     if (activityBlock) {
       const collapsed = s.thoughtsCollapsed === true;
@@ -143,6 +129,21 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
         if (summary) lines.push(summary);
         const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
         if (preview) lines.push(`<blockquote expandable><i>${esc(truncateMiddle(preview, 140))}</i></blockquote>`);
+      }
+    }
+    // 🧠 Razonamiento (live reasoning buffer, streamed from the model).
+    const liveReasoning = stripAgentMonologue(s.reasoningBuffer.trim());
+    if (settings.showThinking && liveReasoning) {
+      const collapsed = s.reasoningCollapsed === true;
+      lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:reasoning:${s.sessionId}">🧠 Razonamiento ${collapsed ? "▸" : "▾"}</tg-button></tg-button-row>`);
+      if (!collapsed) {
+        const tail = liveReasoning.slice(-reasoningCap);
+        lines.push(`<blockquote>${markdownToHtml(tail)}</blockquote>`);
+      } else {
+        // Keep a one-line preview: a collapsed section with zero content made
+        // the user feel reasoning/thoughts were missing entirely.
+        const preview = liveReasoning.split("\n").filter(Boolean).pop() ?? "";
+        if (preview) lines.push(`<blockquote expandable>${esc(truncateMiddle(preview, 120))}</blockquote>`);
       }
     }
     if (!activityBlock && !s.reasoningBuffer.trim()) {
@@ -229,13 +230,13 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
 
   /**
    * Finished card strip. The reading order follows /settings:
-   * Razonamiento → Pensamiento → Respuesta, with the "Listo" receipt as a
+   * Pensamiento → Razonamiento → Respuesta, with the "Listo" receipt as a
    * compact footer so the answer is never buried under a status badge.
    */
   const renderDoneStrip = (chatId: number, s: ChatSession, settings: ChatSettings): string => {
     // The answer is the POINT of the turn but must appear AFTER the shell
-    // virtual and the "✅ Listo" receipt (per user request). Reasoning and
-    // activity stay collapsed context blocks.
+    // virtual and the "✅ Listo" receipt (per user request). Activity and
+    // reasoning stay collapsed context blocks above it.
     // Only embed the answer if it belongs to THIS turn — a stale answer from
     // the previous turn must not be shown on a new prompt's card.
     const answerIsCurrent = s.lastFinalTurn === undefined || s.lastFinalTurn === s.turnSeq;
@@ -249,21 +250,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     if (donePrompt?.trim()) lines.push(`<p><i>${doneState} ${esc(truncateMiddle(donePrompt.trim(), 100))}</i></p>`);
     else lines.push(`<p><i>${doneState} ${s.stopped ? "Parado" : s.lastTurnError ? "Falló" : "Lista"}</i></p>`);
     // One state indicator only: the bold receipt at the bottom.
-    // 1) Razonamiento (collapsed, at the top).
-    const reasoning = lastReasoning(s);
-    if (settings.showThinking && reasoning) {
-      const rc = s.reasoningDoneCollapsed === true;
-      lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:reasoning:${s.sessionId}">🧠 Razonamiento ${rc ? "▸" : "▾"}</tg-button></tg-button-row>`);
-      if (!rc) {
-        // Each COT entry gets its own native collapsible sub-block.
-        const entries = reasoning.split(/\n{2,}---\n{2,}|\n---\n/).filter((e) => e.trim());
-        const budget = answerEmbedded ? 10000 : 16000;
-        const shown = entries.length > 1 ? entries.map((e) => `<blockquote expandable>${markdownToHtml(truncateMiddle(e.trim(), budget))}</blockquote>`).join("\n") : `<blockquote>${markdownToHtml(truncateMiddle(reasoning.trim(), budget))}</blockquote>`;
-        lines.push(shown);
-      }
-    }
-
-    // 2) Pensamiento (compact activity, collapsed).
+    // 1) Pensamiento (compact activity, collapsed).
     if (settings.showThinking || settings.showLatestThought) {
       const tc = s.thoughtsDoneCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:thoughts:${s.sessionId}">💭 Pensamiento ${tc ? "▸" : "▾"}</tg-button></tg-button-row>`);
@@ -275,6 +262,20 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       } else {
         const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
         if (preview) lines.push(`<blockquote expandable><i>${esc(truncateMiddle(preview, 140))}</i></blockquote>`);
+      }
+    }
+
+    // 2) Razonamiento (collapsed, below Pensamiento).
+    const reasoning = lastReasoning(s);
+    if (settings.showThinking && reasoning) {
+      const rc = s.reasoningDoneCollapsed === true;
+      lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:reasoning:${s.sessionId}">🧠 Razonamiento ${rc ? "▸" : "▾"}</tg-button></tg-button-row>`);
+      if (!rc) {
+        // Each COT entry gets its own native collapsible sub-block.
+        const entries = reasoning.split(/\n{2,}---\n{2,}|\n---\n/).filter((e) => e.trim());
+        const budget = answerEmbedded ? 10000 : 16000;
+        const shown = entries.length > 1 ? entries.map((e) => `<blockquote expandable>${markdownToHtml(truncateMiddle(e.trim(), budget))}</blockquote>`).join("\n") : `<blockquote>${markdownToHtml(truncateMiddle(reasoning.trim(), budget))}</blockquote>`;
+        lines.push(shown);
       }
     }
 
@@ -861,18 +862,18 @@ ${markdownToHtml(chunk)}</blockquote>`;
       lines.push(`<blockquote expandable>🧾 COT (${target.cotCount ?? 0})
 ${esc(cot)}</blockquote>`);
     }
-    // Reading order: Razonamiento → Pensamiento → Respuesta. The receipt goes
+    // Reading order: Pensamiento → Razonamiento → Respuesta. The receipt goes
     // at the very end so the answer is the last thing the user reads.
     if (!settings.compactFinal) {
-      if (inlineThinking && settings.showThinking && !target.stopped && target.reasoningBuffer.trim()) {
-        const r = target.reasoningBuffer.trim();
-        lines.push(`<blockquote expandable>🧠 Razonamiento
-${esc(r)}</blockquote>`);
-      }
       if (settings.showThinking || settings.showLatestThought) {
         // Finished card: detail always collapsed, independent of the profile.
         const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), false, settings.showTools);
         if (activityBlock) lines.push(activityBlock);
+      }
+      if (inlineThinking && settings.showThinking && !target.stopped && target.reasoningBuffer.trim()) {
+        const r = target.reasoningBuffer.trim();
+        lines.push(`<blockquote expandable>🧠 Razonamiento
+${esc(r)}</blockquote>`);
       }
       const virtualDetails = target.toolCallDetails.filter((detail) => !isEditTool(detail.name, detail.input) && !isTodoTool(detail.name));
       const editDetails = target.toolCallDetails.filter((detail) => isEditTool(detail.name, detail.input));

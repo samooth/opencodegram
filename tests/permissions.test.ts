@@ -76,6 +76,8 @@ describe("PermissionStore", () => {
     expect(s.resolveUser("Juan_Perez")).toBe(123);
     expect(s.resolveUser("123")).toBe(123);
     expect(s.resolveUser("@desconocido")).toBeUndefined();
+    // Telegram IDs fit in 52 bits; a huge numeric token must not become a user.
+    expect(s.resolveUser("99999999999999999999")).toBeUndefined();
   });
 
   test("labels users with their username when known", () => {
@@ -120,6 +122,68 @@ describe("PermissionStore", () => {
     expect(s.isAdmin("1:2", 5, 5)).toBe(true);
     expect(s.isAdmin("1:2", 7, 5)).toBe(true);
     expect(s.isAdmin("1:2", 8, 5)).toBe(false);
+  });
+
+  test("accepts an unseen @username as a pending grant until the user writes", () => {
+    const s = new PermissionStore(join(root, "data"));
+    const added = s.addUserByUsername("1:2", "@Nuevo_User", "operator");
+    expect(added.pending).toBe("nuevo_user");
+    expect(added.userId).toBeUndefined();
+    expect(s.listPendingUsers("1:2")).toEqual([{ username: "nuevo_user", role: "operator" }]);
+    // Nothing is granted yet: the numeric ID is still unknown.
+    expect(s.get("1:2").allowedUsers).toEqual([]);
+
+    // A grant in another route must not leak into this one.
+    expect(s.claimPendingUser("9:9", 555, "nuevo_user")).toBeUndefined();
+    expect(s.claimPendingUser("1:2", 555, "@Nuevo_User")).toBe("operator");
+    expect(s.get("1:2").allowedUsers).toContain(555);
+    expect(s.listPendingUsers("1:2")).toEqual([]);
+  });
+
+  test("adding a now-known @username clears its stale pending grant", () => {
+    const s = new PermissionStore(join(root, "data"));
+    s.addUserByUsername("1:2", "@ana", "operator");
+    s.rememberUser(9, "ana");
+    s.addUserByUsername("1:2", "@ana", "admin");
+    expect(s.listPendingUsers("1:2")).toEqual([]);
+    expect(s.isAdmin("1:2", 9)).toBe(true);
+  });
+
+  test("claiming a pending grant never downgrades an existing role", () => {
+    const s = new PermissionStore(join(root, "data"));
+    s.addUserByUsername("1:2", "@ana", "operator");
+    s.addUser("1:2", 9, "admin");
+    expect(s.claimPendingUser("1:2", 9, "ana")).toBe("admin");
+    expect(s.isAdmin("1:2", 9)).toBe(true);
+    expect(s.listPendingUsers("1:2")).toEqual([]);
+  });
+
+  test("claiming a pending admin grant upgrades an existing operator", () => {
+    const s = new PermissionStore(join(root, "data"));
+    // The ID was granted numerically before the @username was ever seen.
+    s.addUser("1:2", 9, "operator");
+    s.addUserByUsername("1:2", "@ana", "admin");
+    expect(s.claimPendingUser("1:2", 9, "ana")).toBe("admin");
+    expect(s.isAdmin("1:2", 9)).toBe(true);
+    expect(s.listPendingUsers("1:2")).toEqual([]);
+  });
+
+  test("addUserByUsername adds a known @username immediately", () => {
+    const s = new PermissionStore(join(root, "data"));
+    s.rememberUser(123, "known");
+    const added = s.addUserByUsername("1:2", "@known", "admin");
+    expect(added.userId).toBe(123);
+    expect(s.isAdmin("1:2", 123)).toBe(true);
+    expect(s.listPendingUsers("1:2")).toEqual([]);
+  });
+
+  test("pending grants persist across instances and can be removed", () => {
+    const dataDir = join(root, "data");
+    new PermissionStore(dataDir).addUserByUsername("1:2", "futuro", "admin");
+    const reloaded = new PermissionStore(dataDir);
+    expect(reloaded.listPendingUsers("1:2")).toEqual([{ username: "futuro", role: "admin" }]);
+    expect(reloaded.removePendingUser("1:2", "@futuro")).toBe(true);
+    expect(reloaded.listPendingUsers("1:2")).toEqual([]);
   });
 
   test("buildGlobalAllowed parses config", () => {

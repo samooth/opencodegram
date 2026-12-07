@@ -153,6 +153,7 @@ async function main() {
     oc,
     config,
     getActiveSession: store.getActiveSession,
+    getActiveSessions: store.getActiveSessions,
     restoreActiveSession: sessions.restoreActiveSession,
     findSessionById: store.findSessionById,
     getLastCot: (sid) => store.getCotBuffer(sid),

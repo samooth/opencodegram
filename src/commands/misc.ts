@@ -1,6 +1,7 @@
 import { t } from "../i18n.js";
 type Named = { name?: string; id?: string; description?: string };
 import type { BotDeps, SendFn } from "../context.js";
+import type { ThreadRole } from "../permissions.js";
 import { renderSettingsPanel, settingsKeyboard } from "../settings.js";
 import { esc, truncate } from "../util.js";
 import { renderTodos } from "../todos.js";
@@ -338,8 +339,8 @@ export async function cmd_permissions(deps: BotDeps, chatId: number, threadId: n
   }
   const parts = text.trim().split(/\s+/);
   const store = deps.permissions;
+  if (!store) { await send("Permisos no disponibles."); return true; }
   if (parts.length === 1) {
-    if (!store) { await send("Permisos no disponibles."); return true; }
     const panel = store.renderPanel(routeKey, globalAdmin);
     await send(panel.html, { reply_markup: { inline_keyboard: panel.keyboard } });
     return true;
@@ -357,21 +358,29 @@ export async function cmd_permissions(deps: BotDeps, chatId: number, threadId: n
     return true;
   }
   if (parts[1] === "add" && parts[2]) {
-    const id = store?.resolveUser(parts[2]);
-    if (id === undefined) {
-      await send(`No conozco a <code>${esc(parts[2])}</code>. Pídele que escriba al bot y vuelve a intentarlo, o usa su ID numérico.`);
+    const role: ThreadRole = parts[3]?.toLowerCase() === "admin" ? "admin" : "operator";
+    const added = store.addUserByUsername(routeKey, parts[2], role);
+    if (added.userId === undefined && !added.pending) {
+      await send(`No he podido interpretar <code>${esc(parts[2])}</code>. Usa @usuario o un ID numérico.`);
       return true;
     }
-    const role = parts[3] === "admin" ? "admin" : "operator";
-    store?.addUser(routeKey, id, role);
-    await send("✅ Añadido " + (store?.label(id) ?? String(id)) + " como " + role + ".");
+    if (added.userId !== undefined) {
+      await send("✅ Añadido " + store.label(added.userId) + " como " + role + ".");
+    } else {
+      await send(`⏳ @${esc(added.pending!)} queda pendiente como ${role}: se aplicará en cuanto escriba en este thread.`);
+    }
     return true;
   }
   if (parts[1] === "remove" && parts[2]) {
-    const id = store?.resolveUser(parts[2]);
-    if (id === undefined) { await send("Usuario no reconocido. Usa @username conocido o el ID numérico."); return true; }
-    store?.removeUser(routeKey, id);
-    await send("🗑 Eliminado " + (store?.label(id) ?? String(id)) + ".");
+    const id = store.resolveUser(parts[2]);
+    const removedPending = store.removePendingUser(routeKey, parts[2]);
+    if (id !== undefined) store.removeUser(routeKey, id);
+    if (id !== undefined || removedPending) {
+      const label = id !== undefined ? store.label(id) : `@${parts[2].replace(/^@/, "").trim().toLowerCase()}`;
+      await send(`🗑 Eliminado ${esc(label)}.`);
+      return true;
+    }
+    await send("Usuario no reconocido. Usa @username conocido, un pendiente o el ID numérico.");
     return true;
   }
   await send("Uso: /permissions [readonly on|off | inherit on|off | add @usuario|id [operator|admin] | remove @usuario|id]");

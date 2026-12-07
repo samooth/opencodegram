@@ -26,6 +26,7 @@ export type PanelsDeps = {
   oc: OpenCodeBridge;
   config: Config;
   getActiveSession: (chatId: number, threadId?: number) => ChatSession | undefined;
+  getActiveSessions?: (chatId: number, threadId?: number) => ChatSession[];
   restoreActiveSession?: (chatId: number, threadId?: number) => Promise<ChatSession | undefined>;
   findSessionById?: (sessionId: string) => ChatSession | undefined;
   getLastCot?: (sessionId: string) => string | undefined;
@@ -40,7 +41,7 @@ export type PanelsDeps = {
 
 export type Panels = ReturnType<typeof createPanels>;
 
-export function createPanels({ tg, oc, config, getActiveSession, restoreActiveSession, findSessionById, modelListByChat, routeKey, chatBySession, deliveryBySession, getSessionStatus, metrics, rememberMessageSession }: PanelsDeps) {
+export function createPanels({ tg, oc, config, getActiveSession, getActiveSessions, restoreActiveSession, findSessionById, modelListByChat, routeKey, chatBySession, deliveryBySession, getSessionStatus, metrics, rememberMessageSession }: PanelsDeps) {
   /** CPU/load/memory/GPU indicators shared by status, panel and ops cards. */
   const hostInfo = () => {
     const cpuCount = os.cpus().length;
@@ -192,7 +193,11 @@ export function createPanels({ tg, oc, config, getActiveSession, restoreActiveSe
       const t = (x as { time?: { updated?: number } }).time?.updated;
       return typeof t === "number" && Number.isFinite(t) ? t : 0;
     };
-    filtered = [...filtered].sort((a, b) => updatedOf(b) - updatedOf(a) || folderOf(a).localeCompare(folderOf(b)) || (a.title ?? "").localeCompare(b.title ?? ""));
+    // In a group, `/sessions here` must surface the tabs already living in this
+    // topic before sessions borrowed from another topic of the same chat.
+    const routeActive = new Set((getActiveSessions?.(chatId, threadId) ?? []).map((s) => s.sessionId));
+    const hereFirst = (x: SessionRow): number => (x.id && routeActive.has(String(x.id)) ? 0 : 1);
+    filtered = [...filtered].sort((a, b) => hereFirst(a) - hereFirst(b) || updatedOf(b) - updatedOf(a) || folderOf(a).localeCompare(folderOf(b)) || (a.title ?? "").localeCompare(b.title ?? ""));
     const folders = [...new Set(filtered.map(folderOf))].sort((a, b) => a.localeCompare(b));
     view.folders = folders;
     if (_opts?.folderIndex !== undefined) view.folder = folders[_opts.folderIndex];

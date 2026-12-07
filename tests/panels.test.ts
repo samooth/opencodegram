@@ -36,8 +36,11 @@ function makeDeps(sessions: any[] = []) {
     oc,
     config,
     getActiveSession: store.getActiveSession,
+    getActiveSessions: store.getActiveSessions,
     modelListByChat,
     routeKey: store.routeKey,
+    chatBySession: store.chatBySession,
+    deliveryBySession: store.deliveryBySession,
     metrics: { inc: () => {}, recordError: () => {} } as any,
   });
   return { panels, store, sent };
@@ -101,5 +104,28 @@ describe("panels", () => {
     const { panels } = makeDeps();
     await panels.showSessions(123, 0, undefined, 456);
     expect(true).toBe(true);
+  });
+
+  test("showSessions here puts the sessions active in this topic first", async () => {
+    const sessions = [
+      { id: "ses_topic", title: "del tema", directory: "/repos/proyecto", time: { updated: 100 } },
+      { id: "ses_other", title: "de otro tema", directory: "/repos/proyecto", time: { updated: 200 } },
+    ];
+    const { panels, store, sent } = makeDeps(sessions);
+    for (const id of ["ses_topic", "ses_other"]) {
+      store.sessionsById.set(id, { sessionId: id, directory: "/repos/proyecto" } as any);
+      store.chatBySession.set(id, -100);
+    }
+    store.rememberActiveRoute(-100, 7, "ses_topic");
+
+    await panels.showSessions(-100, 0, 5, 7, -100, undefined, { folderIndex: 0 });
+
+    const call = sent[sent.length - 1];
+    const markup = (typeof call[1] === "number" ? call[3] : call[2]).reply_markup;
+    const ids = markup.inline_keyboard
+      .flat()
+      .map((b: any) => b.callback_data)
+      .filter((d: string) => typeof d === "string" && d.startsWith("use:"));
+    expect(ids).toEqual(["use:ses_topic", "use:ses_other"]);
   });
 });

@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS permission_users (
   PRIMARY KEY (route_key, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_permission_users_route ON permission_users(route_key);
+CREATE TABLE IF NOT EXISTS permission_pending (
+  route_key TEXT NOT NULL,
+  username TEXT NOT NULL,
+  role TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (route_key, username)
+);
+CREATE INDEX IF NOT EXISTS idx_permission_pending_route ON permission_pending(route_key);
 CREATE TABLE IF NOT EXISTS known_users (
   user_id INTEGER PRIMARY KEY,
   username TEXT NOT NULL,

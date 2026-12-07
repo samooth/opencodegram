@@ -2,6 +2,7 @@ import { setLocale } from "./i18n.js";
 import { logger } from "./logger.js";
 import { isDangerousCommand } from "./dangerous.js";
 import { buildGlobalAllowed } from "./permissions.js";
+import type { ThreadRole } from "./permissions.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { BotDeps, SendFn } from "./context.js";
@@ -258,9 +259,13 @@ async function resolveSessionForMessage(
     const active = store.getActiveSession(chatId, replyThread);
     if (active?.sessionId === repliedSessionId) return { session: active };
     try {
-      await activateSession(chatId, repliedSessionId, true, replyThread);
+      const activated = await activateSession(chatId, repliedSessionId, true, replyThread);
+      if (activated?.sessionId === repliedSessionId) {
+        deps.sessionTrace?.("route.reply", { chatId, threadId: replyThread, sessionId: repliedSessionId });
+        return { session: activated };
+      }
       const resolved = await restoreActiveSession(chatId, replyThread);
-      if (resolved) {
+      if (resolved?.sessionId === repliedSessionId) {
         deps.sessionTrace?.("route.reply", { chatId, threadId: replyThread, sessionId: repliedSessionId });
         return { session: resolved };
       }
@@ -284,6 +289,8 @@ async function resolveSessionForMessage(
     return { asked: true };
   }
 
+  const isMention = chatId < 0 && !!me.username && rawText.toLowerCase().includes("@" + me.username.toLowerCase());
+
   // 1b) One-shot target chosen with /target: the next prompt in this route
   // goes to that session, without changing the tab's active session.
   const route = store.routeKey(chatId, replyThread);
@@ -295,6 +302,24 @@ async function resolveSessionForMessage(
       try { await activateSession(chatId, targeted.sessionId, true, replyThread); } catch { /* keep the in-memory target */ }
       deps.sessionTrace?.("route.target", { chatId, threadId: replyThread, sessionId: targeted.sessionId });
       return { session: store.findSessionById(targeted.sessionId) ?? targeted };
+    }
+  }
+
+  // A plain @tag in a group goes to the last session that responded in this
+  // thread, not simply whichever session happens to be currently active.
+  if (chatId < 0 && isMention && !isReplyToBot) {
+    const last = store.getLastInteractedSession(chatId, replyThread);
+    if (last) {
+      try {
+        const activated = await activateSession(chatId, last, true, replyThread);
+        if (activated?.sessionId === last) return { session: activated };
+        const restored = await restoreActiveSession(chatId, replyThread);
+        if (restored?.sessionId === last) return { session: restored };
+        const inMem = store.findSessionById(last);
+        if (inMem) return { session: inMem };
+      } catch (err) {
+        console.error("[tag] activate last responder failed", last, err);
+      }
     }
   }
 
@@ -356,7 +381,6 @@ async function resolveSessionForMessage(
     }
   }
 
-  const isMention = chatId < 0 && !!me.username && rawText.toLowerCase().includes("@" + me.username.toLowerCase());
   // A reply to a bot message must never silently spawn a new session,
   // even if the user also mentioned the bot in their reply text.
   if (!isReplyToBot && (chatId >= 0 || isMention)) {
@@ -521,8 +545,15 @@ export async function handleMessage(deps: BotDeps, msg: TelegramMessage): Promis
   const chatId = msg.chat.id;
   const replyThread = msg.message_thread_id;
   const globalAllowed = buildGlobalAllowed(deps.config);
+  const permRoute = deps.store.routeKey(chatId, replyThread);
+  // An admin can grant an unseen @username. The grant is scoped to this route
+  // and materializes only when that exact account writes here, so the admin no
+  // longer needs the user to message the bot first.
+  if (deps.permissions && userId !== undefined && msg.from?.username) {
+    deps.permissions.claimPendingUser(permRoute, userId, msg.from.username);
+  }
   const isAuthorized = deps.permissions
-    ? deps.permissions.canPrompt(deps.store.routeKey(chatId, replyThread), userId, globalAllowed)
+    ? deps.permissions.canPrompt(permRoute, userId, globalAllowed)
     : (globalAllowed.size > 0 && userId !== undefined && globalAllowed.has(userId));
   dtrace("msg", "auth", { telegramMsgId: msg.message_id, chatId, threadId: replyThread, isAuthorized });
   if (!isAuthorized) {
@@ -563,29 +594,34 @@ export async function handleMessage(deps: BotDeps, msg: TelegramMessage): Promis
   let repliedSessionId = replyMessageId ? store.findSessionByAnyMessage(chatId, replyMessageId, replyThread) : undefined;
   // Fallback: if the replied bot message was never mapped, try to recover
   // the session from a session id embedded in its text (cards/digests include
-  // "ses_..." in their header). This keeps replies routing to the right
+  // a session id in their header). This keeps replies routing to the right
   // session instead of showing the "which session?" picker.
-  if (!repliedSessionId && replyMessageId) {
+  if (replyMessageId) {
     const replied = msg.reply_to_message as { text?: unknown; caption?: unknown } | undefined;
     const repliedText = ((replied?.text ?? replied?.caption ?? "") as string).toString();
-    // Recover the session from a ses_ id embedded in the replied bot message
-    // (cards, digests, final answers and errors all include it in their
-    // header). This keeps replies routing to the right session even when the
-    // explicit message->session map missed this message.
-    const matches = repliedText.match(/ses_[A-Za-z0-9]+/g);
+    const known = new Set<string>([...store.sessionsById.keys(), ...store.activeSessionByRoute.values()]);
+    const recoverKnown = (partial: string): string | undefined => {
+      if (store.findSessionById(partial)) return partial;
+      // Cards render a compact id; resolve it by prefix when exactly one known session matches.
+      const prefixed = [...known].filter((sid) => sid.startsWith(partial));
+      if (prefixed.length === 1) return prefixed[0];
+      return undefined;
+    };
+    // Recover the session from a ses_ id embedded in the replied bot message.
     // Only recover when there is a single session id in the message (avoid
     // mis-routing replies to session lists).
+    const matches = repliedText.match(/ses_[A-Za-z0-9]+/g);
     if (matches && matches.length === 1) {
-      const partial = matches[0];
-      if (store.findSessionById(partial)) {
-        repliedSessionId = partial;
-      } else {
-        // Cards render only the first 8 chars of the id; resolve it by prefix
-        // when exactly one known session matches.
-        const known = new Set<string>([...store.sessionsById.keys(), ...store.activeSessionByRoute.values()]);
-        const prefixed = [...known].filter((sid) => sid.startsWith(partial));
-        if (prefixed.length === 1) repliedSessionId = prefixed[0];
-      }
+      const recovered = recoverKnown(matches[0]);
+      if (recovered) repliedSessionId = recovered;
+    }
+    // Cards use compact `ID: <6-hex>` headers. Recover those too when the
+    // explicit message->session map missed this message.
+    const shortMatches = [...repliedText.matchAll(/\bID:\s*([0-9a-fA-F]{6})\b/g)].map((m) => m[1].toLowerCase());
+    if (shortMatches.length === 1) {
+      const short = shortMatches[0];
+      const matching = [...known].filter((sid) => shortSessionId(sid).toLowerCase() === short);
+      if (matching.length === 1) repliedSessionId = matching[0];
     }
   }
   deps.metrics?.inc("messages");
@@ -663,18 +699,24 @@ export async function handleMessage(deps: BotDeps, msg: TelegramMessage): Promis
       deps.sessionTrace?.("message.consumed", { reason: "awaitingPermissionAdd", chatId, threadId: replyThread });
       deps.awaitingPermissionAdd?.delete(permAddKey);
       const parts = msg.text.trim().split(/\s+/);
-      const role = parts[1] === "admin" ? "admin" : "operator";
+      const role: ThreadRole = parts[1]?.toLowerCase() === "admin" ? "admin" : "operator";
       if (!deps.permissions) { await send("Permisos no disponibles."); return; }
       const globalAdmin = deps.config.ADMIN_TELEGRAM_USER_ID;
       const isAdm = deps.permissions.isAdmin(permAddKey, userId, globalAdmin);
       if (!isAdm) { await send("Solo admin."); return; }
       const id = deps.permissions.resolveUser(parts[0]);
-      if (id === undefined) {
-        await send(`No conozco a <code>${esc(parts[0])}</code>. Pídele que escriba al bot (o responde a su mensaje) y vuelve a intentarlo, o usa su ID numérico.`);
+      const added = id !== undefined
+        ? { userId: id }
+        : deps.permissions.addUserByUsername(permAddKey, parts[0], role);
+      if (added.userId === undefined && !added.pending) {
+        await send(`No he podido usar <code>${esc(parts[0])}</code>. Usa @usuario o su ID numérico.`);
         return;
       }
-      deps.permissions.addUser(permAddKey, id, role);
-      await send(`✅ Añadido ${esc(deps.permissions.label(id))} como ${role}.`);
+      if (added.pending) {
+        await send(`⏳ @${esc(added.pending)} queda pendiente como ${role}: se aplicará en cuanto escriba en este thread.`);
+      } else {
+        await send(`✅ Añadido ${esc(deps.permissions.label(added.userId!))} como ${role}.`);
+      }
       // Re-show the panel.
       const panel = deps.permissions.renderPanel(permAddKey, globalAdmin);
       await send(panel.html, { reply_markup: { inline_keyboard: panel.keyboard } });

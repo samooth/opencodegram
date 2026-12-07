@@ -45,8 +45,15 @@ export function listRepoDirectories(config: Config | Record<string, unknown>): s
   try {
     return readdirSync(root, { withFileTypes: true })
       .filter((e) => e.isDirectory() && !e.name.startsWith("."))
-      .map((e) => e.name)
-      .sort();
+      .map((e) => {
+        try {
+          return { name: e.name, mtimeMs: statSync(join(root, e.name)).mtimeMs };
+        } catch {
+          return { name: e.name, mtimeMs: 0 };
+        }
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name))
+      .map((e) => e.name);
   } catch {
     return [];
   }
@@ -165,7 +172,17 @@ export function createSessionManager({ config, tg, oc, store, settings, dashboar
     if (!forget) {
       for (const [key, cs] of sessionsByThread) if (cs.sessionId === previous.sessionId) sessionsByThread.delete(key);
       for (const [cid, cs] of sessionsByChat) if (cs.sessionId === previous.sessionId) sessionsByChat.delete(cid);
-      for (const [k, v] of store.activeSessionByRoute) if (v === previous.sessionId) store.activeSessionByRoute.delete(k);
+      const affectedRoutes = new Set<string>();
+      for (const [k, v] of store.activeSessionByRoute) {
+        if (v === previous.sessionId) {
+          store.activeSessionByRoute.delete(k);
+          affectedRoutes.add(k);
+        }
+      }
+      for (const [key, sessions] of store.activeSessionsByRoute) if (sessions.delete(previous.sessionId)) affectedRoutes.add(key);
+      // A group topic can keep working with another active session instead of
+      // losing its current tab when one of them is detached.
+      for (const key of affectedRoutes) store.promoteActiveSessionForRoute(key);
       store.saveActiveSessions();
       saveThreads();
       logger.info("sessions", "session.detached", { sessionId: previous.sessionId, chatId, wasLive: live });
@@ -231,11 +248,14 @@ export function createSessionManager({ config, tg, oc, store, settings, dashboar
       cs.threadId = targetThread;
       cs.targetThreadId = targetThread;
       const route = store.routeKey(chatId, targetThread);
-      // One topic = one session. Retire the session previously shown there.
+      // One topic = one session only in private chats. In groups a topic can
+      // hold several sessions, so creating one must not retire the previous.
       const previous = sessionsByThread.get(route);
-      if (previous && previous.sessionId !== sessionId) await retireSession(chatId, previous);
+      if (previous && previous.sessionId !== sessionId && chatId >= 0) await retireSession(chatId, previous);
       for (const [key, existing] of sessionsByThread) if (key !== route && existing.sessionId === sessionId) sessionsByThread.delete(key);
-      for (const [sid, tid] of threadBySession) if (tid === targetThread && sid !== sessionId && (store.chatBySession.get(sid) ?? chatId) === chatId) threadBySession.delete(sid);
+      if (chatId >= 0) {
+        for (const [sid, tid] of threadBySession) if (tid === targetThread && sid !== sessionId && (store.chatBySession.get(sid) ?? chatId) === chatId) threadBySession.delete(sid);
+      }
       sessionsByThread.set(route, cs);
       threadBySession.set(sessionId, targetThread);
       saveThreads();
@@ -245,7 +265,6 @@ export function createSessionManager({ config, tg, oc, store, settings, dashboar
           await tg.editForumTopic(chatId, targetThread, title.slice(0, 120));
           cs.topicTitle = title.slice(0, 120);
           store.rememberTopicTitle(sessionId, title.slice(0, 120));
-          store.rememberTopicTitle(sessionId, title.slice(0, 120));
         } catch {
           // Topic titles are cosmetic; never block session creation on them.
         }
@@ -254,7 +273,7 @@ export function createSessionManager({ config, tg, oc, store, settings, dashboar
       }
     } else {
       const prev = sessionsByChat.get(chatId);
-      if (prev && prev.sessionId !== sessionId) await retireSession(chatId, prev);
+      if (prev && prev.sessionId !== sessionId && chatId >= 0) await retireSession(chatId, prev);
       sessionsByChat.set(chatId, cs);
     }
 
@@ -315,18 +334,22 @@ export function createSessionManager({ config, tg, oc, store, settings, dashboar
       }
       const route = store.routeKey(chatId, targetThread);
       const previous = sessionsByThread.get(route);
-      if (previous && previous.sessionId !== cs.sessionId) await retireSession(chatId, previous);
+      if (previous && previous.sessionId !== cs.sessionId && chatId >= 0) await retireSession(chatId, previous);
       for (const [key, existing] of sessionsByThread) {
         if (key !== route && existing.sessionId === cs.sessionId) sessionsByThread.delete(key);
       }
-      for (const [sid, tid] of threadBySession) if (tid === targetThread && sid !== cs.sessionId && (store.chatBySession.get(sid) ?? chatId) === chatId) threadBySession.delete(sid);
+      // One topic = one session only in private chats; group topics keep every
+      // session they have hosted so reply-to can still route to them.
+      if (chatId >= 0) {
+        for (const [sid, tid] of threadBySession) if (tid === targetThread && sid !== cs.sessionId && (store.chatBySession.get(sid) ?? chatId) === chatId) threadBySession.delete(sid);
+      }
       sessionsByThread.set(route, cs);
       if (!preserveTarget) threadBySession.set(cs.sessionId, targetThread);
       saveThreads();
     } else {
       for (const [key, existing] of sessionsByThread) if (existing.sessionId === cs.sessionId) sessionsByThread.delete(key);
       const prev = sessionsByChat.get(chatId);
-      if (prev && prev.sessionId !== cs.sessionId) await retireSession(chatId, prev);
+      if (prev && prev.sessionId !== cs.sessionId && chatId >= 0) await retireSession(chatId, prev);
       sessionsByChat.set(chatId, cs);
     }
   }
@@ -513,18 +536,22 @@ export function createSessionManager({ config, tg, oc, store, settings, dashboar
     }
 
     // One-time migration for installs that predate active.json: threads.json
-    // already records which session belongs to each topic.
-    if (threadId !== undefined) {
-      const candidates = [...threadBySession.entries()]
+    // already records which session belongs to each topic. Also try every
+    // session still marked active in this route, so a group with several tabs
+    // recovers even when the latest one cannot be restored.
+    const activeIds = [...(store.activeSessionsByRoute.get(routeKey(chatId, threadId)) ?? [])];
+    const threadCandidates = threadId !== undefined
+      ? [...threadBySession.entries()]
         .filter(([sid, tid]) => tid === threadId && (store.chatBySession.get(sid) ?? chatId) === chatId)
-        .map(([sid]) => sid);
-      for (const sid of candidates) {
-        try {
-          await activateSession(chatId, sid, true, threadId);
-          return getActiveSession(chatId, threadId);
-        } catch {
-          // try the next candidate
-        }
+        .map(([sid]) => sid)
+      : [];
+    const candidates = [...new Set([...activeIds, ...threadCandidates])];
+    for (const sid of candidates) {
+      try {
+        await activateSession(chatId, sid, true, threadId);
+        return getActiveSession(chatId, threadId);
+      } catch {
+        // try the next candidate
       }
     }
 
@@ -613,18 +640,7 @@ export function createSessionManager({ config, tg, oc, store, settings, dashboar
       console.error("[cleanup] stale sessions failed", err);
     }
   };
-  const listRepoDirectoriesForConfig = (): string[] => {
-    const root = getReposDirectory(config);
-    if (!root) return [];
-    try {
-      return readdirSync(root, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && !e.name.startsWith("."))
-        .map((e) => e.name)
-        .sort();
-    } catch {
-      return [];
-    }
-  };
+  const listRepoDirectoriesForConfig = (): string[] => listRepoDirectories(config);
 
   const cleanupStaleAttachments = async (maxAgeDays = 1): Promise<void> => {
     const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;

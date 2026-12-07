@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { SessionStore } from "../src/store.js";
-import { createSessionManager, confineSessionDirectory } from "../src/sessions.js";
+import { createSessionManager, confineSessionDirectory, listRepoDirectories } from "../src/sessions.js";
 import { createTurnActivity, recordThought } from "../src/activity.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -19,6 +19,7 @@ afterEach(() => {
 
 function makeHarness() {
   const store = new SessionStore(join(root, "data"));
+  let created = 0;
   const tg = {
     createForumTopic: async () => ({ message_thread_id: 1 }),
     editForumTopic: async () => {},
@@ -31,6 +32,8 @@ function makeHarness() {
         list: async () => ({ data: [] }),
       },
     },
+    createSession: async () => ({ id: `ses_new_${++created}`, title: "Telegram session", directory: root }),
+    defaultModel: async () => ({ id: "m", providerID: "p" }),
     interrupt: async () => {},
     contextWindow: async () => undefined,
   } as any;
@@ -40,6 +43,26 @@ function makeHarness() {
   const sessions = createSessionManager({ config: { OPENCODE_DIRECTORY: root } as any, tg, oc, store, topicsEnabled: false, finishStatus, cleanupCard });
   return { store, tg, oc, sessions, cleaned };
 }
+
+describe("listRepoDirectories", () => {
+  test("returns repositories sorted by most recently modified first", () => {
+    const reposRoot = join(root, "repos");
+    mkdirSync(join(reposRoot, "oldest"), { recursive: true });
+    mkdirSync(join(reposRoot, "newest"), { recursive: true });
+    mkdirSync(join(reposRoot, "middle"), { recursive: true });
+    mkdirSync(join(reposRoot, ".hidden"), { recursive: true });
+
+    const oldTime = new Date(1_000);
+    const middleTime = new Date(2_000);
+    const newTime = new Date(3_000);
+    utimesSync(join(reposRoot, "oldest"), oldTime, oldTime);
+    utimesSync(join(reposRoot, "middle"), middleTime, middleTime);
+    utimesSync(join(reposRoot, "newest"), newTime, newTime);
+    utimesSync(join(reposRoot, ".hidden"), newTime, newTime);
+
+    expect(listRepoDirectories({ REPOS_DIRECTORY: reposRoot })).toEqual(["newest", "middle", "oldest"]);
+  });
+});
 
 describe("confineSessionDirectory", () => {
   test("accepts a repo name under REPOS_DIRECTORY and rejects absolute escapes", () => {
@@ -92,6 +115,39 @@ describe("sessions restoreActiveSession", () => {
     await sessions.activateSession(123, s.sessionId);
     expect(s.activity.thoughts).toBe(0);
     expect(s.activity.entries).toHaveLength(0);
+  });
+
+  test("creating a new session in a group topic keeps the previous one active", async () => {
+    const { sessions, store } = makeHarness();
+    const a = await sessions.createNewSession(-100, true, 7);
+    const b = await sessions.createNewSession(-100, true, 7);
+    expect(store.getActiveSessions(-100, 7).map((s) => s.sessionId).sort()).toEqual([a!.sessionId, b!.sessionId].sort());
+    expect(store.getActiveSession(-100, 7)?.sessionId).toBe(b!.sessionId);
+    expect(store.threadBySession.get(a!.sessionId)).toBe(7);
+  });
+
+  test("activating another session in the same group topic keeps both route bindings", async () => {
+    const { sessions, store } = makeHarness();
+    await sessions.activateSession(-100, "ses_a", true, 7);
+    await sessions.activateSession(-100, "ses_b", true, 7);
+    expect(store.threadBySession.get("ses_a")).toBe(7);
+    expect(store.threadBySession.get("ses_b")).toBe(7);
+    expect(store.getActiveSessions(-100, 7).map((s) => s.sessionId).sort()).toEqual(["ses_a", "ses_b"]);
+  });
+
+  test("retiring the current active session promotes another tab of the same group", async () => {
+    const { sessions, store } = makeHarness();
+    const a = { sessionId: "ses_a", statusFinished: true, stopped: false } as any;
+    const b = { sessionId: "ses_b", statusFinished: true, stopped: false } as any;
+    store.sessionsById.set(a.sessionId, a);
+    store.sessionsById.set(b.sessionId, b);
+    store.rememberActiveRoute(-100, 7, "ses_b");
+    store.rememberActiveRoute(-100, 7, "ses_a");
+
+    await sessions.retireSession(-100, a);
+
+    expect(store.getActiveSession(-100, 7)?.sessionId).toBe("ses_b");
+    expect(store.getActiveSessions(-100, 7).map((s) => s.sessionId)).toEqual(["ses_b"]);
   });
 });
 

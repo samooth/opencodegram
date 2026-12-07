@@ -103,6 +103,38 @@ function harness(activeSession: { directory: string } | undefined = undefined) {
 }
 
 describe("handleCommand routing", () => {
+  test("/new in a group does not offer to replace the previous session", async () => {
+    const { deps } = harness({ sessionId: "ses_prev", directory: base } as any);
+    const sent: string[] = [];
+    const send: SendFn = async (html: string) => { sent.push(html); };
+
+    const handled = await handleCommand(deps, -100, 7, "/new", send, 1);
+
+    expect(handled).toBe(true);
+    expect(sent[0]).toContain("otra sesión");
+    expect(sent[0]).not.toContain("reemplazarla");
+    expect(sent[0]).toContain("\n");
+  });
+
+  test("/new asks which repository to use instead of creating immediately", async () => {
+    const { deps } = harness(undefined);
+    const reposRoot = join(root, "repos");
+    mkdirSync(join(reposRoot, "zeta"), { recursive: true });
+    mkdirSync(join(reposRoot, "alpha"), { recursive: true });
+    let created = 0;
+    const sent: Array<{ html: string; opts?: any }> = [];
+    (deps.sessions as any).listRepoDirectories = () => ["alpha", "zeta"];
+    (deps.sessions as any).createNewSession = async () => { created++; return undefined; };
+    const send: SendFn = async (html: string, opts?: any) => { sent.push({ html, opts }); };
+
+    const handled = await handleCommand(deps, 123, undefined, "/new", send, 1);
+
+    expect(handled).toBe(true);
+    expect(created).toBe(0);
+    expect(sent[0].html).toContain("repositorio");
+    expect(sent[0].opts.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data)).toEqual(["repo:alpha", "repo:zeta"]);
+  });
+
   test("routes /todos to the checklist", async () => {
     const { deps, sends, send } = harness({ directory: base });
     const handled = await handleCommand(deps, 1, undefined, "/todos", send, 1);
@@ -207,5 +239,95 @@ describe("handleCommand routing", () => {
     await handleCommand(deps, 123, undefined, "/permissions add @carlos operator", send, 1);
     expect(perms.get("123:0").allowedUsers).toContain(321);
     expect(sends[0]).toContain("@carlos");
+  });
+
+  test("/permissions add stores an unseen @username as a pending grant", async () => {
+    const { PermissionStore } = await import("../src/permissions.js");
+    const perms = new PermissionStore(join(root, "data"));
+    const sends: string[] = [];
+    const deps = {
+      config: { ADMIN_TELEGRAM_USER_ID: 1 },
+      store: { routeKey: (c: number, t?: number) => `${c}:${t ?? 0}` },
+      permissions: perms,
+      sessions: {},
+      panels: {},
+      files: {},
+    } as any;
+    const send: SendFn = async (html: string) => { sends.push(html); return {}; };
+    await handleCommand(deps, 123, undefined, "/permissions add @futuro operator", send, 1);
+    expect(perms.listPendingUsers("123:0")).toEqual([{ username: "futuro", role: "operator" }]);
+    expect(perms.get("123:0").allowedUsers).toEqual([]);
+    expect(sends[0].toLowerCase()).toContain("pendiente");
+    expect(sends[0]).toContain("@futuro");
+  });
+
+  test("/permissions remove drops a pending grant", async () => {
+    const { PermissionStore } = await import("../src/permissions.js");
+    const perms = new PermissionStore(join(root, "data"));
+    perms.addUserByUsername("123:0", "@futuro", "operator");
+    const sends: string[] = [];
+    const deps = {
+      config: { ADMIN_TELEGRAM_USER_ID: 1 },
+      store: { routeKey: (c: number, t?: number) => `${c}:${t ?? 0}` },
+      permissions: perms,
+      sessions: {},
+      panels: {},
+      files: {},
+    } as any;
+    const send: SendFn = async (html: string) => { sends.push(html); return {}; };
+    await handleCommand(deps, 123, undefined, "/permissions remove @futuro", send, 1);
+    expect(perms.listPendingUsers("123:0")).toEqual([]);
+    expect(sends[0]).toContain("@futuro");
+  });
+
+  test("/permissions add role is case-insensitive", async () => {
+    const { PermissionStore } = await import("../src/permissions.js");
+    const perms = new PermissionStore(join(root, "data"));
+    perms.rememberUser(321, "carlos");
+    const deps = {
+      config: { ADMIN_TELEGRAM_USER_ID: 1 },
+      store: { routeKey: (c: number, t?: number) => `${c}:${t ?? 0}` },
+      permissions: perms,
+      sessions: {},
+      panels: {},
+      files: {},
+    } as any;
+    const send: SendFn = async () => ({});
+    await handleCommand(deps, 123, undefined, "/permissions add @carlos ADMIN", send, 1);
+    expect(perms.isAdmin("123:0", 321)).toBe(true);
+  });
+
+  test("/permissions remove also clears a stale pending grant for a known user", async () => {
+    const { PermissionStore } = await import("../src/permissions.js");
+    const perms = new PermissionStore(join(root, "data"));
+    perms.addUserByUsername("123:0", "@futuro", "operator");
+    perms.rememberUser(77, "futuro");
+    perms.addUser("123:0", 77, "operator");
+    const deps = {
+      config: { ADMIN_TELEGRAM_USER_ID: 1 },
+      store: { routeKey: (c: number, t?: number) => `${c}:${t ?? 0}` },
+      permissions: perms,
+      sessions: {},
+      panels: {},
+      files: {},
+    } as any;
+    const send: SendFn = async () => ({});
+    await handleCommand(deps, 123, undefined, "/permissions remove @futuro", send, 1);
+    expect(perms.get("123:0").allowedUsers).toEqual([]);
+    expect(perms.listPendingUsers("123:0")).toEqual([]);
+  });
+
+  test("/permissions is explicit when the store is unavailable", async () => {
+    const sends: string[] = [];
+    const deps = {
+      config: { ADMIN_TELEGRAM_USER_ID: 1 },
+      store: { routeKey: (c: number, t?: number) => `${c}:${t ?? 0}` },
+      sessions: {},
+      panels: {},
+      files: {},
+    } as any;
+    const send: SendFn = async (html: string) => { sends.push(html); return {}; };
+    await handleCommand(deps, 123, undefined, "/permissions add @futuro", send, 1);
+    expect(sends[0]).toContain("Permisos no disponibles");
   });
 });

@@ -29,7 +29,13 @@ export async function cmd_new(deps: BotDeps, chatId: number, threadId: number | 
   if (text === "/new") {
     const active = await C.restoreActiveSession(chatId, threadId);
     if (active) {
-      await send(`⚠️ Ya hay una sesión activa: <code>${esc(active.sessionId)}</code>.\\n¿Crear una nueva y reemplazarla?`, {
+      // In a group, creating another session does not retire the previous one:
+      // reply-to and @tag still route to it, so the copy must not promise a
+      // replacement that will never happen.
+      const prompt = chatId < 0
+        ? `⚠️ Ya hay una sesión activa: <code>${esc(active.sessionId)}</code>.\n¿Crear otra sesión en este tema? La anterior seguirá disponible por reply.`
+        : `⚠️ Ya hay una sesión activa: <code>${esc(active.sessionId)}</code>.\n¿Crear una nueva y reemplazarla?`;
+      await send(prompt, {
         reply_markup: {
           inline_keyboard: [
             [{ text: t("confirmYes"), callback_data: "new:confirm" }, { text: t("cancel"), callback_data: "new:cancel" }],

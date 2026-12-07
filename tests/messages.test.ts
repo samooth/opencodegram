@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { SessionStore } from "../src/store.js";
 import { handleMessage } from "../src/messages.js";
 import { createFileBrowser } from "../src/filebrowser.js";
+import { createSessionManager } from "../src/sessions.js";
+import { shortSessionId } from "../src/util.js";
 import type { ChatSession } from "../src/types.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -88,6 +90,77 @@ async function withFetch<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+describe("group reply-to-session routing", () => {
+  test("reply to a session message routes to that session, not the currently active one", async () => {
+    const store = new SessionStore(join(root, "data"));
+    const chatId = -100123;
+    const threadId = 1;
+    const sessionA: ChatSession = { ...makeSession(), sessionId: "ses_A", targetChatId: chatId };
+    const sessionB: ChatSession = { ...makeSession(), sessionId: "ses_B", targetChatId: chatId };
+    store.sessionsById.set(sessionA.sessionId, sessionA);
+    store.sessionsById.set(sessionB.sessionId, sessionB);
+    // The replied message is not in the explicit map, but its header names session A.
+    store.rememberActiveRoute(chatId, threadId, sessionB.sessionId);
+
+    const prompts: string[] = [];
+    const tg = {
+      sendRichMessage: async () => ({ message_id: 9999 }),
+      setMessageReaction: async () => {},
+      sendChatAction: async () => {},
+      editForumTopic: async () => {},
+      createForumTopic: async () => ({ message_thread_id: threadId }),
+      getDefaultTopicIconEmojiId: async () => undefined,
+    } as any;
+    const oc = {
+      client: { session: { get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, directory: "/tmp", title: sessionID }) } },
+      prompt: async (sessionId: string) => { prompts.push(sessionId); },
+      contextWindow: async () => undefined,
+    } as any;
+    const sessions = createSessionManager({ config: {} as any, tg, oc, store, topicsEnabled: false, finishStatus: async () => {} });
+    const deps = {
+      config: { ADMIN_TELEGRAM_USER_ID: 42 },
+      tg,
+      oc,
+      store,
+      sessions,
+      me: { id: 999, username: "bot" },
+      status: { startStatus: async () => {}, updateStatus: async () => {}, finishStatus: async () => {} },
+      panels: { showStatus: async () => {}, showSessions: async () => {} },
+      files: {},
+      settings: { get: () => ({}) },
+      metrics: { inc: () => {}, recordError: () => {} },
+      audit: () => {},
+      pendingPermissions: new Map(),
+      pendingForms: new Map(),
+      pendingFormsById: new Map(),
+      pendingTargetByRoute: new Map(),
+      awaitingReason: new Map(),
+      pendingGroupPrompts: new Map(),
+      pendingConfirmations: new Map(),
+      messageToSession: store.messageToSession,
+      modelListByChat: new Map(),
+      pendingModelByChat: new Map(),
+      pendingEdits: new Map(),
+    } as any;
+
+    await handleMessage(deps, {
+      message_id: 222,
+      from: { id: 42, username: "admin" },
+      chat: { id: chatId, type: "supergroup" },
+      message_thread_id: threadId,
+      date: Math.floor(Date.now() / 1000),
+      text: "hola",
+      reply_to_message: {
+        message_id: 111,
+        from: { id: 999 },
+        text: `<code>ID: ${shortSessionId(sessionA.sessionId)}</code>`,
+      },
+    } as any);
+
+    expect(prompts).toEqual([sessionA.sessionId]);
+  });
+});
+
 describe("group media gating", () => {
   test("ignores a photo without an explicit mention", async () => {
     const { deps, sends, prompts } = makeHarness({ session: makeSession() });
@@ -108,6 +181,26 @@ describe("group media gating", () => {
     await handleMessage(deps, msg({ text: "hola grupo" }));
     expect(sends.length).toBe(0);
     expect(prompts.length).toBe(0);
+  });
+
+  test("tagging the bot routes to the last session that responded", async () => {
+    const sessionA: ChatSession = { ...makeSession(), sessionId: "ses_A", targetChatId: GROUP };
+    const sessionB: ChatSession = { ...makeSession(), sessionId: "ses_B", targetChatId: GROUP };
+    const { deps, prompts } = makeHarness({ session: sessionB });
+    const dispatched: string[] = [];
+    (deps.oc as any).prompt = async (sessionId: string, text: string, files?: unknown) => { dispatched.push(sessionId); };
+    deps.store.sessionsById.set(sessionA.sessionId, sessionA);
+    deps.store.sessionsById.set(sessionB.sessionId, sessionB);
+    deps.store.rememberActiveRoute(GROUP, undefined, sessionB.sessionId);
+    deps.store.rememberLastInteracted(GROUP, undefined, sessionA.sessionId);
+    deps.sessions.restoreActiveSession = async () => sessionB;
+    deps.sessions.ensureActiveSession = async () => sessionB;
+    deps.sessions.activateSession = async (_chatId: number, sessionId: string) => deps.store.findSessionById(sessionId);
+
+    await handleMessage(deps, msg({ text: "@bot hola" }));
+
+    expect(prompts.length).toBe(0);
+    expect(dispatched).toEqual([sessionA.sessionId]);
   });
 
   test("processes a mention and sends the prompt", async () => {
@@ -216,6 +309,50 @@ describe("group media gating", () => {
     await withFetch(() => handleMessage(deps, msg({ ...photo, chat: { id: 42, type: "private" } })));
     expect(prompts.length).toBe(1);
     expect((prompts[0].files as unknown[]).length).toBe(1);
+  });
+});
+
+describe("permissions by @username", () => {
+  test("a pending @username grant authorizes that user's next prompt", async () => {
+    const session = makeSession();
+    const { deps, prompts } = makeHarness({ session });
+    const { PermissionStore } = await import("../src/permissions.js");
+    const perms = new PermissionStore(join(root, "data"));
+    const route = `${GROUP}:0`;
+    perms.addUserByUsername(route, "@nuevo", "operator");
+    deps.permissions = perms;
+
+    await handleMessage(deps, msg({ from: { id: 555, username: "Nuevo" }, text: "@bot hola" }));
+
+    expect(prompts).toHaveLength(1);
+    expect(perms.get(route).allowedUsers).toContain(555);
+    expect(perms.listPendingUsers(route)).toEqual([]);
+  });
+
+  test("an unrelated @username stays unauthorized", async () => {
+    const session = makeSession();
+    const { deps, prompts } = makeHarness({ session });
+    const { PermissionStore } = await import("../src/permissions.js");
+    const perms = new PermissionStore(join(root, "data"));
+    perms.addUserByUsername(`${GROUP}:0`, "@nuevo", "operator");
+    deps.permissions = perms;
+
+    await handleMessage(deps, msg({ from: { id: 777, username: "intruso" }, text: "@bot hola" }));
+
+    expect(prompts).toHaveLength(0);
+    expect(perms.get(`${GROUP}:0`).allowedUsers).toEqual([]);
+  });
+
+  test("the role captured from the permission prompt is case-insensitive", async () => {
+    const { deps } = makeHarness({ session: makeSession() });
+    const { PermissionStore } = await import("../src/permissions.js");
+    const perms = new PermissionStore(join(root, "data"));
+    deps.permissions = perms;
+    deps.awaitingPermissionAdd = new Map([["42:0", { chatId: 42, threadId: undefined, at: Date.now(), requestedBy: 42 }]]);
+
+    await handleMessage(deps, msg({ chat: { id: 42, type: "private" }, from: { id: 42, username: "admin" }, text: "futuro ADMIN" }));
+
+    expect(perms.listPendingUsers("42:0")).toEqual([{ username: "futuro", role: "admin" }]);
   });
 });
 

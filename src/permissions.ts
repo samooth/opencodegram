@@ -15,6 +15,12 @@ export type ThreadPermissions = {
   inherit: boolean;
 };
 
+/** An admin-granted @username whose numeric ID is not known yet. */
+export type PendingPermission = {
+  username: string;
+  role: ThreadRole;
+};
+
 
 
 export class PermissionStore {
@@ -154,6 +160,82 @@ export class PermissionStore {
     return this.set(routeKey, p);
   }
 
+  /**
+   * Add a user from an @username or numeric ID. When the username has never
+   * been seen, the grant is stored as pending and applied automatically the
+   * first time that account writes in the same route. This removes the
+   * chicken-and-egg problem of "the user must write first so I know their ID".
+   */
+  addUserByUsername(routeKey: string, token: string, role: ThreadRole): { userId?: number; pending?: string } {
+    const clean = (token ?? "").trim().replace(/^@/, "").toLowerCase();
+    if (!clean) return {};
+    const known = this.resolveUser(clean);
+    if (known !== undefined) {
+      this.addUser(routeKey, known, role);
+      // The user became known before claiming: their pending row is obsolete.
+      this.db.run("DELETE FROM permission_pending WHERE route_key = ? AND username = ?", routeKey, clean);
+      return { userId: known };
+    }
+    // Reject junk early; Telegram usernames are alphanumeric plus underscore.
+    if (!/^[a-z0-9_]{1,32}$/.test(clean)) return {};
+    this.db.run(
+      "INSERT INTO permission_pending (route_key, username, role, created_at) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT(route_key, username) DO UPDATE SET role = excluded.role",
+      routeKey, clean, role, Date.now(),
+    );
+    return { pending: clean };
+  }
+
+  /**
+   * Apply a pending @username grant for the user who just proved ownership of
+   * that username by sending an update. Scoped to the route where it was
+   * granted: a grant in one group/topic never leaks into another.
+   */
+  claimPendingUser(routeKey: string, userId: number, username?: string | null): ThreadRole | undefined {
+    const clean = (username ?? "").replace(/^@/, "").trim().toLowerCase();
+    if (!clean || !Number.isSafeInteger(userId) || userId <= 0) return undefined;
+    const pending = this.db.query(
+      "SELECT role FROM permission_pending WHERE route_key = ? AND username = ?",
+    ).get(routeKey, clean) as { role: string } | null;
+    if (!pending) return undefined;
+    // A later explicit grant must win: never demote an existing admin because
+    // an older pending operator row was still around, but do promote an
+    // operator when the pending grant is admin.
+    const existing = this.db.query(
+      "SELECT role FROM permission_users WHERE route_key = ? AND user_id = ?",
+    ).get(routeKey, userId) as { role: string } | null;
+    const role: ThreadRole = existing?.role === "admin" || pending.role === "admin" ? "admin" : "operator";
+    const tx = this.db.transaction(() => {
+      if (!existing) {
+        this.db.run("INSERT OR REPLACE INTO permission_users (route_key, user_id, role) VALUES (?, ?, ?)", routeKey, userId, role);
+      } else if (existing.role !== role) {
+        this.db.run("UPDATE permission_users SET role = ? WHERE route_key = ? AND user_id = ?", role, routeKey, userId);
+      }
+      this.db.run("DELETE FROM permission_pending WHERE route_key = ? AND username = ?", routeKey, clean);
+    });
+    tx();
+    logger.info("permissions", `pending grant applied: @${clean} -> ${userId} (${role}) on ${routeKey}`);
+    return role;
+  }
+
+  listPendingUsers(routeKey: string): PendingPermission[] {
+    const rows = this.db.query(
+      "SELECT username, role FROM permission_pending WHERE route_key = ? ORDER BY username",
+    ).all(routeKey) as Array<{ username: string; role: string }>;
+    return rows.map((r) => ({ username: r.username, role: r.role === "admin" ? "admin" : "operator" }));
+  }
+
+  removePendingUser(routeKey: string, username: string): boolean {
+    const clean = (username ?? "").replace(/^@/, "").trim().toLowerCase();
+    if (!clean) return false;
+    const existing = this.db.query(
+      "SELECT 1 AS ok FROM permission_pending WHERE route_key = ? AND username = ?",
+    ).get(routeKey, clean) as { ok: number } | null;
+    if (!existing) return false;
+    this.db.run("DELETE FROM permission_pending WHERE route_key = ? AND username = ?", routeKey, clean);
+    return true;
+  }
+
   removeUser(routeKey: string, userId: number): ThreadPermissions {
     const p = this.get(routeKey);
     p.allowedUsers = p.allowedUsers.filter((u) => u !== userId);
@@ -195,7 +277,7 @@ export class PermissionStore {
     if (!t) return undefined;
     if (/^\d+$/.test(t)) {
       const n = Number(t);
-      return Number.isFinite(n) && n > 0 ? n : undefined;
+      return Number.isSafeInteger(n) && n > 0 ? n : undefined;
     }
     // ORDER BY keeps the newest mapping even on databases migrated from the
     // old non-unique index.
@@ -235,12 +317,20 @@ export class PermissionStore {
       lines.push("", "<b>Usuarios:</b>");
       for (const u of users) lines.push(`• ${esc(this.label(u.userId))} — ${u.role}`);
     }
-    lines.push("", "<i>Añade con @username o con el ID numérico.</i>");
+    const pending = this.listPendingUsers(routeKey);
+    if (pending.length) {
+      lines.push("", "<b>Pendientes de @username:</b>");
+      for (const u of pending) lines.push(`• @${esc(u.username)} — ${u.role} <i>(al escribir en este thread)</i>`);
+    }
+    lines.push("", "<i>Añade con @username o con el ID numérico. Si el @ aún no se conoce, queda pendiente hasta que esa persona escriba en este thread.</i>");
     const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
     keyboard.push([{ text: p.readOnly ? "🔓 Permitir escritura" : "🔒 Solo lectura", callback_data: `permui:readonly:${p.readOnly ? "off" : "on"}` }]);
     keyboard.push([{ text: p.inherit ? "🔗 Heredar: sí" : "🔗 Heredar: no", callback_data: `permui:inherit:${p.inherit ? "off" : "on"}` }]);
     for (const u of users) {
       keyboard.push([{ text: `🗑 ${this.label(u.userId)} (${u.role})`.slice(0, 60), callback_data: `permui:remove:${u.userId}` }]);
+    }
+    for (const u of pending) {
+      keyboard.push([{ text: `🗑 @${u.username} (${u.role}, pendiente)`.slice(0, 60), callback_data: `permui:removeu:${u.username}` }]);
     }
     keyboard.push([{ text: "➕ Añadir usuario", callback_data: "permui:add" }]);
     keyboard.push([{ text: "🏠 Panel", callback_data: "panel:home" }]);

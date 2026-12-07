@@ -121,6 +121,76 @@ describe("subagent registry", () => {
   });
 });
 
+describe("SessionStore group multi-session routing", () => {
+  test("groups keep several sessions active simultaneously in one route", () => {
+    const store = new SessionStore(dataDir);
+    store.sessionsById.set("ses_a", makeSession("ses_a"));
+    store.sessionsById.set("ses_b", makeSession("ses_b"));
+
+    store.rememberActiveRoute(-100, 7, "ses_a");
+    store.rememberActiveRoute(-100, 7, "ses_b");
+
+    expect(store.getActiveSessions(-100, 7).map((s) => s.sessionId).sort()).toEqual(["ses_a", "ses_b"]);
+    // The last session wins as the route's default tab, but the other stays active.
+    expect(store.activeSessionByRoute.get("-100:7")).toBe("ses_b");
+    expect(store.findSessionById("ses_a")).toBeDefined();
+  });
+
+  test("moving a session to another group promotes a sibling tab instead of leaving a stale one", () => {
+    const store = new SessionStore(dataDir);
+    for (const id of ["ses_a", "ses_b"]) store.sessionsById.set(id, makeSession(id));
+    store.rememberActiveRoute(-200, 1, "ses_a");
+    store.rememberActiveRoute(-200, 1, "ses_b");
+    // A is current again, but B remains active in the same route.
+    store.rememberActiveRoute(-200, 1, "ses_a");
+    store.rememberLastInteracted(-200, 1, "ses_a");
+    expect(store.activeSessionByRoute.get("-200:1")).toBe("ses_a");
+
+    // Reuse A in another group: it must leave the old route completely.
+    store.rememberActiveRoute(-100, 7, "ses_a");
+
+    expect(store.activeSessionByRoute.get("-200:1")).toBe("ses_b");
+    expect(store.getActiveSessions(-200, 1).map((s) => s.sessionId)).toEqual(["ses_b"]);
+    expect(store.getActiveSessions(-100, 7).map((s) => s.sessionId)).toEqual(["ses_a"]);
+    // @tag in the old group must not keep routing to the session that left.
+    expect(store.getLastInteractedSession(-200, 1)).toBe("ses_b");
+  });
+
+  test("a private route never lists the previous session after a switch", () => {
+    const store = new SessionStore(dataDir);
+    store.sessionsById.set("ses_a", makeSession("ses_a"));
+    store.sessionsById.set("ses_b", makeSession("ses_b"));
+    store.rememberActiveRoute(42, undefined, "ses_a");
+    store.rememberActiveRoute(42, undefined, "ses_b");
+    expect(store.getActiveSessions(42).map((s) => s.sessionId)).toEqual(["ses_b"]);
+    expect(store.getActiveSession(42)?.sessionId).toBe("ses_b");
+  });
+
+  test("last interacted is scoped to the exact route, not the whole chat", () => {
+    const store = new SessionStore(dataDir);
+    store.rememberLastInteracted(-100, 7, "ses_topic");
+    expect(store.getLastInteractedSession(-100, 7)).toBe("ses_topic");
+    // The General topic has no session of its own: never steal the topic one.
+    expect(store.getLastInteractedSession(-100)).toBeUndefined();
+    store.rememberLastInteracted(-100, undefined, "ses_general");
+    expect(store.getLastInteractedSession(-100)).toBe("ses_general");
+  });
+
+  test("moving a session to a private chat clears it from the group tabs", () => {
+    const store = new SessionStore(dataDir);
+    for (const id of ["ses_a", "ses_b"]) store.sessionsById.set(id, makeSession(id));
+    store.rememberActiveRoute(-200, 1, "ses_b");
+    store.rememberActiveRoute(-200, 1, "ses_a");
+    expect(store.activeSessionByRoute.get("-200:1")).toBe("ses_a");
+
+    store.rememberActiveRoute(42, undefined, "ses_a");
+
+    expect(store.getActiveSessions(-200, 1).map((s) => s.sessionId)).toEqual(["ses_b"]);
+    expect(store.activeSessionByRoute.get("-200:1")).toBe("ses_b");
+    expect(store.getActiveSessions(42).map((s) => s.sessionId)).toEqual(["ses_a"]);
+  });
+});
+
 describe("SessionStore reply-to routing", () => {
   test("findSessionByAnyMessage resolves from the explicit map", () => {
     const store = new SessionStore(dataDir);

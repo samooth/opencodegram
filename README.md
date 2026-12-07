@@ -42,7 +42,7 @@ action is reachable from a button, so typing slash commands is optional.
   OpenCode and bot commands into buttons.
 - **Docker** — two-service stack (`opencode` + bot) with optional OpenCode Browse
   (real browser via extension) and always-on Playwright MCP (headless Chromium
-  for web debugging). OpenCode pinned to 2.4.2.
+  for web debugging). OpenCode pinned to 2.4.5.
 - **MCP events & tasks** — experimental MCP events, a 🤖 block listing each
   subagent session (ID, title, busy state), the OpenCode `todo` checklist, and
   agent-bus calls grouped in one collapsible 📨 agent-bus section.

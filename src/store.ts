@@ -42,9 +42,11 @@ const MAX_MESSAGE_MAPPINGS = 4000;
  * In-memory routing tables plus their JSON persistence.
  *
  * Invariants:
- * - A topic (thread) belongs to exactly one session.
- * - A route (chat + topic) belongs to exactly one session.
- * - A session belongs to at most one route.
+ * - Private routes keep exactly one active session.
+ * - Groups can keep several active sessions per route/thread; reply-to selects
+ *   the session that owns the replied message and @tag uses the last responder.
+ * - A session belongs to at most one route at a time; rebinding it promotes a
+ *   sibling session in the route it left.
  */
 export class SessionStore {
   readonly sessionsByChat = new Map<number, ChatSession>();
@@ -56,6 +58,8 @@ export class SessionStore {
   readonly pendingTurnPromptBySession = new Map<string, string>();
   readonly todosBySession = new Map<string, TodoItem[]>();
   readonly activeSessionByRoute = new Map<string, string>();
+  /** In groups several sessions can be active simultaneously in one route. */
+  readonly activeSessionsByRoute = new Map<string, Set<string>>();
   readonly threadBySession = new Map<string, number>();
   readonly chatBySession = new Map<string, number>();
   readonly messageToSession = new Map<string, string>();
@@ -84,6 +88,7 @@ export class SessionStore {
   private readonly threadsFile: string;
   private readonly chatsFile: string;
   private readonly activeFile: string;
+  private readonly activeSessionsFile: string;
   private readonly messagesFile: string;
   private readonly topicTitlesFile: string;
   private readonly cotFile: string;
@@ -104,6 +109,7 @@ export class SessionStore {
     this.threadsFile = join(dataDir, "threads.json");
     this.chatsFile = join(dataDir, "chats.json");
     this.activeFile = join(dataDir, "active.json");
+    this.activeSessionsFile = join(dataDir, "activeSessions.json");
     this.messagesFile = join(dataDir, "messages.json");
     this.topicTitlesFile = join(dataDir, "topicTitles.json");
     this.cotFile = join(dataDir, "cot.json");
@@ -259,19 +265,22 @@ export class SessionStore {
 
   rememberActiveRoute = (chatId: number, threadId: number | undefined, sessionId: string) => {
     const key = this.routeKey(chatId, threadId);
-    // Unbind previous session from this route without forgetting it: sessions can
-    // be resumed (reply-to / multi-session navigation) and may still receive events.
-    // One session can only live in one tab at a time.
-    for (const [k, v] of this.activeSessionByRoute) if (v === sessionId && k !== key) this.activeSessionByRoute.delete(k);
-    // The previous owner of this route leaves the in-memory tables so both
-    // sources of truth agree on who owns the tab.
-    const previousId = this.activeSessionByRoute.get(key);
-    if (previousId && previousId !== sessionId) {
-      if (this.sessionsByThread.get(key)?.sessionId === previousId) this.sessionsByThread.delete(key);
-      if (this.sessionsByChat.get(chatId)?.sessionId === previousId) this.sessionsByChat.delete(chatId);
+    const multiSessionGroup = chatId < 0;
+    // A session lives in at most one route at a time. Drop stale bindings from
+    // every other route before binding it here; if it was the current tab of
+    // another route, promote one of that route's remaining tabs.
+    const staleRoutes = new Set<string>();
+    for (const [k, v] of this.activeSessionByRoute) {
+      if (v === sessionId && k !== key) {
+        this.activeSessionByRoute.delete(k);
+        staleRoutes.add(k);
+      }
     }
-    this.activeSessionByRoute.set(key, sessionId);
-    // The session owns exactly this route now: drop it from the other tables.
+    for (const [k, sessions] of this.activeSessionsByRoute) {
+      if (k === key) continue;
+      if (sessions.delete(sessionId)) staleRoutes.add(k);
+    }
+    for (const k of staleRoutes) this.promoteActiveSessionForRoute(k);
     for (const [k, cs] of this.sessionsByThread) if (cs.sessionId === sessionId && k !== key) this.sessionsByThread.delete(k);
     if (threadId === undefined) {
       for (const [cid, cs] of this.sessionsByChat) if (cs.sessionId === sessionId && cid !== chatId) this.sessionsByChat.delete(cid);
@@ -279,7 +288,64 @@ export class SessionStore {
       // A session bound to a topic no longer owns the main chat of that chat.
       for (const [cid, cs] of this.sessionsByChat) if (cs.sessionId === sessionId) this.sessionsByChat.delete(cid);
     }
+    let sessions = this.activeSessionsByRoute.get(key);
+    if (!sessions) {
+      sessions = new Set<string>();
+      this.activeSessionsByRoute.set(key, sessions);
+    }
+    // Private routes keep exactly one tab; groups accumulate active sessions.
+    if (!multiSessionGroup) {
+      sessions.clear();
+      // Private routes have no sibling tabs: the legacy tables must not keep
+      // pointing at the previous owner or `getActiveSessions` would list it.
+      if (this.sessionsByThread.get(key)?.sessionId !== sessionId) this.sessionsByThread.delete(key);
+      if (this.sessionsByChat.get(chatId)?.sessionId !== sessionId) this.sessionsByChat.delete(chatId);
+    }
+    sessions.add(sessionId);
+    this.activeSessionByRoute.set(key, sessionId);
+    const cs = this.sessionsById.get(sessionId);
+    if (cs) {
+      if (threadId !== undefined) this.sessionsByThread.set(key, cs);
+      else this.sessionsByChat.set(chatId, cs);
+    }
     this.saveActiveSessions();
+  };
+
+  /**
+   * After a session leaves a route, make one of the remaining active sessions
+   * its current tab so replies/commands don't fall back to a stale binding.
+   */
+  promoteActiveSessionForRoute = (key: string): void => {
+    if (this.activeSessionByRoute.has(key)) return;
+    const sessions = this.activeSessionsByRoute.get(key);
+    if (!sessions?.size) return;
+    const candidates = [...sessions];
+    const next = candidates.find((sid) => this.sessionsById.has(sid)) ?? candidates[candidates.length - 1];
+    if (!next) return;
+    this.activeSessionByRoute.set(key, next);
+    const last = this.lastInteractedSessionByRoute.get(key);
+    if (!last || !sessions.has(last.sessionId)) {
+      // @tag must not keep pointing at a session that left this route.
+      this.lastInteractedSessionByRoute.set(key, { sessionId: next, at: Date.now() });
+      this.saveLastInteracted();
+    }
+    const cs = this.sessionsById.get(next);
+    if (!cs) return;
+    const [chatPart, threadPart] = key.split(":");
+    const chatId = Number(chatPart);
+    const threadId = Number(threadPart) || undefined;
+    if (threadId !== undefined) this.sessionsByThread.set(key, cs);
+    else this.sessionsByChat.set(chatId, cs);
+  };
+
+  getActiveSessions = (chatId: number, threadId?: number): ChatSession[] => {
+    const key = this.routeKey(chatId, threadId);
+    const ids = new Set<string>(this.activeSessionsByRoute.get(key) ?? []);
+    const current = this.activeSessionByRoute.get(key);
+    if (current) ids.add(current);
+    const legacy = threadId !== undefined ? this.sessionsByThread.get(key) : this.sessionsByChat.get(chatId);
+    if (legacy) ids.add(legacy.sessionId);
+    return [...ids].map((id) => this.sessionsById.get(id)).filter((s): s is ChatSession => !!s);
   };
 
   rememberMessageSession = (chatId: number, messageId: number, sessionId: string) => {
@@ -294,6 +360,8 @@ export class SessionStore {
       if (oldest.done) break;
       this.messageToSession.delete(oldest.value);
     }
+    // Track the last session that produced a bot message for @tag routing.
+    this.rememberLastInteracted(chatId, this.resolveThreadId(sessionId), sessionId);
     // Persist only when the mapping is new/changed; refreshing LRU position in
     // memory is enough to prevent eviction during runtime without disk churn.
     if (existing !== sessionId) this.saveMessages();
@@ -566,26 +634,14 @@ export class SessionStore {
 
   rememberLastInteracted = (chatId: number, threadId: number | undefined, sessionId: string) => {
     const key = this.routeKey(chatId, threadId);
-    const current = this.lastInteractedSessionByRoute.get(key);
-    if (current?.sessionId === sessionId) return;
     this.lastInteractedSessionByRoute.set(key, { sessionId, at: Date.now() });
     this.saveLastInteracted();
   };
 
   getLastInteractedSession = (chatId: number, threadId?: number): string | undefined => {
-    if (threadId !== undefined) {
-      return this.lastInteractedSessionByRoute.get(this.routeKey(chatId, threadId))?.sessionId;
-    }
-    // Route-specific first, then most recent across any route of this chat.
-    const direct = this.lastInteractedSessionByRoute.get(this.routeKey(chatId, undefined))?.sessionId;
-    if (direct) return direct;
-    let best: { sessionId: string; at: number } | undefined;
-    const prefix = `${chatId}:`;
-    for (const [key, value] of this.lastInteractedSessionByRoute) {
-      if (!key.startsWith(prefix)) continue;
-      if (!best || value.at > best.at) best = value;
-    }
-    return best?.sessionId;
+    // Strict per-route lookup: a @tag in the General topic must never route to
+    // a session that responded in a different topic of the same group.
+    return this.lastInteractedSessionByRoute.get(this.routeKey(chatId, threadId))?.sessionId;
   };
 
   getCustomButtons = (chatId: number): Array<{ label: string; text: string }> => {
@@ -687,6 +743,12 @@ export class SessionStore {
     for (const [key, sid] of this.activeSessionByRoute) {
       if (key.startsWith(prefix)) { affected.add(sid); this.activeSessionByRoute.delete(key); }
     }
+    for (const key of [...this.activeSessionsByRoute.keys()]) {
+      if (key.startsWith(prefix)) {
+        for (const sid of this.activeSessionsByRoute.get(key) ?? []) affected.add(sid);
+        this.activeSessionsByRoute.delete(key);
+      }
+    }
     for (const [key, cs] of this.sessionsByThread) {
       if (key.startsWith(prefix)) { affected.add(cs.sessionId); this.sessionsByThread.delete(key); }
     }
@@ -716,7 +778,15 @@ export class SessionStore {
     this.subagentsByParent.delete(sessionId);
     for (const [cid, cs] of this.sessionsByChat) if (cs.sessionId === sessionId) this.sessionsByChat.delete(cid);
     for (const [key, cs] of this.sessionsByThread) if (cs.sessionId === sessionId) this.sessionsByThread.delete(key);
-    for (const [k, v] of this.activeSessionByRoute) if (v === sessionId) this.activeSessionByRoute.delete(k);
+    const affectedRoutes = new Set<string>();
+    for (const [k, v] of this.activeSessionByRoute) {
+      if (v === sessionId) {
+        this.activeSessionByRoute.delete(k);
+        affectedRoutes.add(k);
+      }
+    }
+    for (const [key, sessions] of this.activeSessionsByRoute) if (sessions.delete(sessionId)) affectedRoutes.add(key);
+    for (const key of affectedRoutes) this.promoteActiveSessionForRoute(key);
     for (const [k, v] of this.lastInteractedSessionByRoute) if (v.sessionId === sessionId) this.lastInteractedSessionByRoute.delete(k);
     this.threadBySession.delete(sessionId);
     this.chatBySession.delete(sessionId);
@@ -763,6 +833,7 @@ export class SessionStore {
   saveActiveSessions = () => {
     const updated = Date.now();
     this.saveJson(this.activeFile, Array.from(this.activeSessionByRoute, ([k, v]) => [k, { sessionId: v, updated }] as const), "[active]");
+    this.saveJson(this.activeSessionsFile, Array.from(this.activeSessionsByRoute, ([k, v]) => [k, [...v]] as const), "[activeSessions]");
   };
 
   saveMessages = () => this.saveJson(this.messagesFile, this.messageToSession, "[messages]");
@@ -821,6 +892,9 @@ export class SessionStore {
         this.activeSessionByRoute.delete(key);
         affected.add(sid);
       }
+    }
+    for (const key of [...this.activeSessionsByRoute.keys()]) {
+      if (key.startsWith(prefix)) this.activeSessionsByRoute.delete(key);
     }
     for (const [key] of [...this.lastInteractedSessionByRoute]) {
       if (key.startsWith(prefix)) this.lastInteractedSessionByRoute.delete(key);
@@ -1205,6 +1279,18 @@ export class SessionStore {
       }
     } catch (err) {
       logger.error("store", "[active] load failed", err);
+    }
+
+    // Load multiple simultaneously active sessions per group route.
+    try {
+      if (existsSync(this.activeSessionsFile)) {
+        const parsed = jsonRead<Record<string, string[]>>(this.activeSessionsFile, "store");
+        for (const [key, sessionIds] of Object.entries(parsed ?? {})) {
+          if (Array.isArray(sessionIds)) this.activeSessionsByRoute.set(key, new Set(sessionIds.filter((id) => typeof id === "string")));
+        }
+      }
+    } catch (err) {
+      logger.error("store", "[activeSessions] load failed", err);
     }
 
     // Load custom reply buttons.

@@ -61,7 +61,7 @@ temporales pequeños y límpialos al terminar.
 - `WEBHOOK_MODE`, `WEBHOOK_URL`, `WEBHOOK_SECRET`, `WEBHOOK_PORT`, `WEBHOOK_PATH`
   (optional webhook mode; long polling remains the default)
 
-OpenCode 2.4.2 runs locally. The daemon reads `.env` automatically under Bun.
+OpenCode 2.4.5 runs locally. The daemon reads `.env` automatically under Bun.
 
 ## Architecture
 
@@ -72,7 +72,7 @@ Main modules:
 | `index.ts` | Config, clients, dependency wiring, command menu |
 | `context.ts` | Shared `BotDeps` |
 | `db.ts` | Single SQLite database (`data/opencodegram.db`) for all persisted state, with JSON migration/mirror and panel renderer |
-| `permissions.ts` | Per-thread/topic ACLs (SQLite-backed), @username resolution and button panel |
+| `permissions.ts` | Per-thread/topic ACLs (SQLite-backed), @username resolution, pending grants for unseen @names and button panel |
 | `config.ts` | Zod-validated environment configuration |
 | `doctor.ts` | Startup diagnostics (`bun run doctor`) |
 | `opencode.ts` | OpenCode HTTP bridge (client, models, sessions, cost) |
@@ -129,12 +129,16 @@ Main modules:
 ## Routing invariants
 
 - A route is `chatId:threadId` (`threadId` omitted for the main chat).
-- A route owns exactly one session, persisted in `data/active.json`.
-- A topic owns exactly one session and never falls back to another tab.
-- A session lives in at most one route.
+- Private routes own exactly one session; groups can have several active sessions in one route/thread.
+- Persisted in `data/active.json` plus `data/activeSessions.json`.
+- Replying to a message routes to the session that owns that message; a group @tag routes to the last session that responded.
+- A session belongs to at most one route at a time; moving it detaches it from
+  the old route and promotes a sibling tab there if one remains.
+- A topic never falls back to another tab.
 - Commands use `restoreActiveSession` and never create sessions.
 - Only prompts and media use `ensureActiveSession`, which may create a session.
-- Replacing a session retires the previous one.
+- In private chats, replacing a session retires the previous one; in groups the
+  previous session stays active and reachable by reply or @tag.
 
 ## File access
 
@@ -150,10 +154,12 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (483 tests across 48 files):
+`bun test` covers (539 tests across 48 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
-  reply-to message routing and dead-chat binding cleanup.
+  reply-to message routing, single-route session ownership (a session moved to
+  another topic promotes a sibling tab), strict per-route @tag lookup and
+  dead-chat binding cleanup.
 - `tests/files.test.ts`, `tests/md-lifecycle.test.ts` — path confinement,
   symlinks, list/find/read, `/file` and create/edit/delete lifecycle of an md file.
 - `tests/filebrowser.test.ts` — listing, navigation, preview, search, expiry, documents.
@@ -172,7 +178,11 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
   shell commands, file paths and line ranges extracted from raw tool JSON.
 - `tests/callbacks.test.ts`, `tests/events.test.ts`, `tests/panels.test.ts`,
   `tests/sessions.test.ts`, `tests/status.test.ts`, `tests/updates.test.ts` —
-  handlers, rendering and routing.
+  handlers, rendering and routing. `sessions` also covers creating a second
+  session in a group topic without retiring the first, keeping both
+  `threadBySession` bindings, and promoting a sibling tab when the active one
+  is detached; `panels` covers `/sessions here` listing this topic's sessions
+  first.
 - `tests/edits.test.ts` — edit buttons and full diffs from persisted turn
   snapshots (work after restarts and new turns).
 - `tests/turn-receipt.test.ts` — duration/token formatting, turn receipts and
@@ -186,7 +196,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 - `tests/syncview.test.ts` — session digest rendering for Conectar and `/sync`.
 - `tests/settings.test.ts` — per-chat settings, persistence and normalization.
 - `tests/botcommands.test.ts` — no duplicate bot commands in the Telegram menu.
-- `tests/permissions.test.ts` — per-thread ACLs, roles, read-only, @username resolution and persistence.
+- `tests/permissions.test.ts` — per-thread ACLs, roles, read-only, @username resolution, pending grants for unseen @names and persistence.
 - `tests/db.test.ts` — SQLite migration (JSON + legacy `permissions.db`), persistence, JSON mirror and stats.
 - `tests/transcript.test.ts` — pagination, limits/dedupe, rendering, recovery and refloat.
 - `tests/transcribe.test.ts` — voice transcription config and execution.

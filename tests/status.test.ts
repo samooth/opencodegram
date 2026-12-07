@@ -573,6 +573,32 @@ describe("live streaming sections", () => {
     expect(html).toContain("$ read a.ts");
   });
 
+  test("live card shows Pensamiento before Razonamiento", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showThinking: true, showTools: true, showPartialText: false }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any, transcript,
+    } as any);
+    const { createTurnActivity, recordThought } = await import("../src/activity.js");
+    const activity = createTurnActivity();
+    recordThought(activity, "primero pienso el problema");
+    const s = makeSession({
+      statusFinished: false,
+      reasoningBuffer: "luego razono la solución",
+      activity,
+    });
+    await status.publishCard(7, s);
+    const html = published[0]?.extraTop ?? "";
+    const thoughtsIdx = html.indexOf("💭 Pensamiento");
+    const reasoningIdx = html.indexOf("🧠 Razonamiento");
+    expect(thoughtsIdx).toBeGreaterThanOrEqual(0);
+    expect(reasoningIdx).toBeGreaterThan(thoughtsIdx);
+    expect(html).toContain("primero pienso el problema");
+  });
+
   test("shows an empty virtual shell block when no toolcalls yet", async () => {
     const published: any[] = [];
     const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;

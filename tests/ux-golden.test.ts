@@ -317,7 +317,7 @@ describe("P1.5 resources and web app", () => {
 });
 
 describe("finished card reading order", () => {
-  test("Razonamiento → Pensamiento → Respuesta, with the receipt last", async () => {
+  test("Pensamiento → Razonamiento → Respuesta, with the receipt last", async () => {
     const activity = createTurnActivity();
     recordThought(activity, "analizando el problema");
     const { status, published } = makeHarness({
@@ -341,10 +341,10 @@ describe("finished card reading order", () => {
     const thinking = html.indexOf("Pensamiento");
     const shell = html.indexOf("⚡ Shell");
     const answer = html.indexOf("💬 Respuesta");
-    // State is by the prompt; answer follows the shell.
-    expect(reasoning).toBeGreaterThanOrEqual(0);
-    expect(thinking).toBeGreaterThan(reasoning);
-    expect(shell).toBeGreaterThan(thinking);
+    // State is by the prompt; thoughts come first, then reasoning, shell and answer.
+    expect(thinking).toBeGreaterThanOrEqual(0);
+    expect(reasoning).toBeGreaterThan(thinking);
+    expect(shell).toBeGreaterThan(reasoning);
     expect(answer).toBeGreaterThan(shell);
   });
 
