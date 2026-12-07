@@ -1,16 +1,25 @@
-FROM node:26-slim
+# syntax=docker/dockerfile:1
+
+# OpenCode server images. Build a flavor with:
+#   docker build -f Dockerfile.opencode --target minimal -t opencodegram-opencode:minimal .
+#   docker buildx build --target webdev|zig|go|rust|full|minimal ...
+#
+# `minimal` is a full coding base, without Playwright/Zig/Go/Rust. It includes
+# common shell, git, native-build, Python, web-document, PDF, networking and
+# diagnostic tools. `webdev`, `zig`, `go`, `rust`, `full` extend it; `minimal`
+# remains the default.
+FROM node:26-slim AS base
 
 ARG OPENCODE_VERSION=2.4.5
-# Browse is optional (useful on a desktop, pointless on a headless VPS).
-# Build with --build-arg ENABLE_BROWSE=1 to include it; runtime toggle is in .env.
-ARG ENABLE_BROWSE=0
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
-    LC_ALL=C.UTF-8
+    LC_ALL=C.UTF-8 \
+    ENABLE_PLAYWRIGHT=0 \
+    ENABLE_BROWSE=0
 
-# Base tools for a coding agent: git, fast search, shell utils, network/SSH,
-# archives, diagnostics, and common native-build dependencies.
+# Base tools for any coding agent, plus basic PDF reading/editing/rendering.
+# `minimal = coding base`, not a bare "hello world" image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash \
       git \
@@ -37,6 +46,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       pkg-config \
       python3 \
       gnupg \
+      poppler-utils \
+      poppler-data \
+      qpdf \
+      ghostscript \
+      mupdf-tools \
+      pdfgrep \
+      pdftk-java \
+      fonts-dejavu-core \
+      fonts-liberation \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
 
@@ -54,21 +72,6 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}" \
     && npm cache clean --force
 
-# OpenCode Browse (optional): MCP server + Chromium extension that lets agents
-# use the user's real browser (tabs, logins, clicks) from Telegram.
-RUN if [ "$ENABLE_BROWSE" = "1" ] || [ "$ENABLE_BROWSE" = "true" ]; then \
-      npm install -g "@opencode/browse" && npm cache clean --force; \
-    else \
-      echo "OpenCode Browse disabled at build time"; \
-    fi
-
-# Playwright MCP: headless Chromium for deterministic web debugging
-# (accessibility snapshots, console/network logs, screenshots). Complements
-# Browse: Playwright is isolated; Browse uses the user's real logged-in tabs.
-RUN npm install -g "@playwright/mcp@0.0.85" \
-    && npx playwright install chromium --with-deps \
-    && npm cache clean --force
-
 # Repositories are usually mounted from the host with a different owner.
 RUN git config --system --add safe.directory '*'
 
@@ -81,3 +84,166 @@ EXPOSE 49374
 
 ENTRYPOINT ["/usr/local/bin/entrypoint-opencode.sh"]
 CMD ["opencode", "serve", "--hostname", "0.0.0.0", "--port", "49374"]
+
+
+# ---------------------------------------------------------------------------
+# webdev: base + headless Chromium + Playwright MCP; optional OpenCode Browse.
+# ---------------------------------------------------------------------------
+FROM base AS webdev
+
+ARG ENABLE_BROWSE=0
+ARG PLAYWRIGHT_MCP_VERSION=0.0.85
+
+ENV ENABLE_PLAYWRIGHT=1
+
+# OpenCode Browse (optional): MCP server + Chromium extension that lets agents
+# use the user's real browser (tabs, logins, clicks) from Telegram.
+RUN if [ "$ENABLE_BROWSE" = "1" ] || [ "$ENABLE_BROWSE" = "true" ]; then \
+      npm install -g "@opencode/browse" && npm cache clean --force; \
+    else \
+      echo "OpenCode Browse disabled at build time"; \
+    fi
+
+# Playwright MCP: headless Chromium for deterministic web debugging
+# (accessibility snapshots, console/network logs, screenshots). Complements
+# Browse: Playwright is isolated; Browse uses the user's real logged-in tabs.
+RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
+    && npx playwright install chromium --with-deps \
+    && npm cache clean --force \
+    && rm -rf /var/lib/apt/lists/*
+
+
+# ---------------------------------------------------------------------------
+# zig: base + pinned Zig toolchain + ZLS. No browser, no other language stack.
+# ---------------------------------------------------------------------------
+FROM base AS zig
+
+ARG ZIG_VERSION=0.16.0
+ARG ZLS_VERSION=0.16.0
+ARG TARGETARCH
+
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) zig_arch=x86_64; zls_arch=x86_64 ;; \
+      arm64) zig_arch=aarch64; zls_arch=aarch64 ;; \
+      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${zig_arch}-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz; \
+    mkdir -p /opt/zig; \
+    tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1; \
+    ln -sf /opt/zig/zig /usr/local/bin/zig; \
+    curl -fsSL "https://builds.zigtools.org/zls-${zls_arch}-linux-${ZLS_VERSION}.tar.xz" -o /tmp/zls.tar.xz; \
+    tar -xJf /tmp/zls.tar.xz -C /usr/local/bin zls; \
+    rm -f /tmp/zig.tar.xz /tmp/zls.tar.xz; \
+    zig version; \
+    zls --version || true
+
+ENV ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache \
+    ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache
+
+
+# ---------------------------------------------------------------------------
+# go: base + pinned Go toolchain + common language tools. No browser.
+# ---------------------------------------------------------------------------
+FROM base AS go
+
+ARG GO_VERSION=1.25.6
+ARG GOPLS_VERSION=latest
+ARG DELVE_VERSION=latest
+ARG GOLANGCI_LINT_VERSION=latest
+ARG TARGETARCH
+
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) go_arch=amd64 ;; \
+      arm64) go_arch=arm64 ;; \
+      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${go_arch}.tar.gz" -o /tmp/go.tar.gz; \
+    tar -xzf /tmp/go.tar.gz -C /usr/local; \
+    rm -f /tmp/go.tar.gz; \
+    ln -sf /usr/local/go/bin/go /usr/local/bin/go; \
+    ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt; \
+    go version
+
+# Install Go developer tools into a stable GOBIN. Pins are build args; `latest`
+# can be replaced with explicit versions for reproducible releases.
+RUN set -eux; \
+    export GOBIN=/usr/local/bin GOPATH=/tmp/gopath GOCACHE=/tmp/gocache; \
+    export PATH="/usr/local/go/bin:$PATH"; \
+    go install "golang.org/x/tools/gopls@${GOPLS_VERSION}"; \
+    go install "github.com/go-delve/delve/cmd/dlv@${DELVE_VERSION}"; \
+    go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"; \
+    rm -rf /tmp/gopath /tmp/gocache
+
+ENV GOCACHE=/tmp/gocache \
+    GOMODCACHE=/tmp/gomodcache
+
+
+# ---------------------------------------------------------------------------
+# rust: base + pinned Rust toolchain + rustfmt + clippy + rust-analyzer.
+# ---------------------------------------------------------------------------
+FROM base AS rust
+
+ARG RUST_VERSION=1.100.1
+
+ENV CARGO_HOME=/usr/local/cargo \
+    RUSTUP_HOME=/usr/local/rustup \
+    PATH=/usr/local/cargo/bin:$PATH \
+    CARGO_TERM_COLOR=always
+
+RUN set -eux; \
+    curl -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh; \
+    sh /tmp/rustup-init.sh -y \
+      --profile minimal \
+      --default-toolchain "${RUST_VERSION}" \
+      --component rustfmt \
+      --component clippy \
+      --component rust-analyzer \
+      --no-modify-path; \
+    rm -f /tmp/rustup-init.sh; \
+    rustc --version; \
+    cargo --version; \
+    rustfmt --version; \
+    cargo clippy --version; \
+    rust-analyzer --version
+
+
+# ---------------------------------------------------------------------------
+# full: webdev + Zig + Go + Rust + Browse/Playwright. Big kitchen-sink flavor.
+# ---------------------------------------------------------------------------
+FROM webdev AS full
+
+COPY --from=zig /opt/zig /opt/zig
+COPY --from=zig /usr/local/bin/zls /usr/local/bin/zls
+COPY --from=go /usr/local/go /usr/local/go
+COPY --from=go /usr/local/bin/gopls /usr/local/bin/gopls
+COPY --from=go /usr/local/bin/dlv /usr/local/bin/dlv
+COPY --from=go /usr/local/bin/golangci-lint /usr/local/bin/golangci-lint
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+
+RUN ln -sf /opt/zig/zig /usr/local/bin/zig \
+    && ln -sf /usr/local/go/bin/go /usr/local/bin/go \
+    && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+
+ENV ENABLE_PLAYWRIGHT=1 \
+    ENABLE_BROWSE=1 \
+    CARGO_HOME=/usr/local/cargo \
+    RUSTUP_HOME=/usr/local/rustup \
+    PATH=/usr/local/cargo/bin:$PATH
+
+# `full` always includes @opencode/browse; it is a no-op if `webdev` already
+# built it with ENABLE_BROWSE=1.
+RUN if ! command -v browse >/dev/null 2>&1; then \
+      npm install -g "@opencode/browse" && npm cache clean --force; \
+    fi
+
+
+# ---------------------------------------------------------------------------
+# minimal: canonical default. Keep this LAST so plain `docker build` = minimal.
+# ---------------------------------------------------------------------------
+FROM base AS minimal
+
+ENV ENABLE_PLAYWRIGHT=0 \
+    ENABLE_BROWSE=0

@@ -2,10 +2,15 @@ services:
   opencode:
     build:
       context: .
-      dockerfile: Dockerfile.opencode
+      dockerfile: ${OPENCODE_DOCKERFILE:-Dockerfile.opencode}
+      target: ${OPENCODE_TARGET:-minimal}
       args:
         OPENCODE_VERSION: "2.4.5"
         ENABLE_BROWSE: "${ENABLE_BROWSE:-0}"
+        ZIG_VERSION: "${ZIG_VERSION:-0.16.0}"
+        ZLS_VERSION: "${ZLS_VERSION:-0.16.0}"
+        GO_VERSION: "${GO_VERSION:-1.25.6}"
+        RUST_VERSION: "${RUST_VERSION:-1.100.1}"
     container_name: opencode-server
     working_dir: /workspace
     volumes:
@@ -20,8 +25,10 @@ services:
       # Optional provider keys (OpenCode Zen / Kilo gateway). Leave blank to disable.
       - OPENCODE_API_KEY=${OPENCODE_API_KEY:-}
       - KILO_API_KEY=${KILO_API_KEY:-}
-      # Browse toggle (1/true to enable). Playwright is always enabled.
-      - ENABLE_BROWSE=${ENABLE_BROWSE:-0}
+      # Flavor is selected at build time:
+      #   OPENCODE_TARGET=minimal|webdev|zig|go|rust|full
+      # `latest=minimal`. Runtime .env can still disable webdev Playwright with
+      # ENABLE_PLAYWRIGHT=0 or disable Browse with ENABLE_BROWSE=0.
       - OPENCODE_BROWSER_TOOLS=plain
       - OPENCODE_BROWSER_AUTO_UPDATE=${OPENCODE_BROWSER_AUTO_UPDATE:-off}
     ports:

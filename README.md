@@ -40,9 +40,11 @@ action is reachable from a button, so typing slash commands is optional.
   `🏠 Panel` exposes sessions, models, files, status, settings, permissions and
   a `🗄 Datos` SQLite overview with admin-only VACUUM. `⚡ Comandos` turns both
   OpenCode and bot commands into buttons.
-- **Docker** — two-service stack (`opencode` + bot) with optional OpenCode Browse
-  (real browser via extension) and always-on Playwright MCP (headless Chromium
-  for web debugging). OpenCode pinned to 2.4.5.
+- **Docker** — two-service stack (`opencode` + bot); `OPENCODE_TARGET=minimal`
+  (default) | `webdev` | `zig` | `go` | `rust` | `full`; `latest=minimal`.
+  Base PDF tools; Playwright/Chromium + optional Browse in `webdev`/`full`;
+  pinned Zig+ZLS, Go, Rust, or everything in their flavors. OpenCode pinned to
+  2.4.5.
 - **MCP events & tasks** — experimental MCP events, a 🤖 block listing each
   subagent session (ID, title, busy state), the OpenCode `todo` checklist, and
   agent-bus calls grouped in one collapsible 📨 agent-bus section.
@@ -52,7 +54,7 @@ action is reachable from a button, so typing slash commands is optional.
 - **Live answer** — a collapsible 💬 Respuesta section accumulates every
   streamed answer of the turn below the virtual shell; the state icon sits next
   to the prompt and telemetry/tool stats stay at the very bottom.
-- **Tests** — 483 Bun tests across 48 files + TypeScript typecheck + build.
+- **Tests** — 539 Bun tests across 48 files + TypeScript typecheck + build.
 
 ## Quick start
 
@@ -82,6 +84,56 @@ mkdir -p data && sudo chown -R 1000:1000 data
 docker compose up -d
 docker compose logs -f
 ```
+
+### OpenCode image flavors
+
+`Dockerfile.opencode` is a shared-base multi-target Dockerfile. Compose selects
+`OPENCODE_TARGET`, default **`minimal`**. `docker-bake.hcl` can publish matching
+tags; in `docker buildx bake`, **`latest` is tagged to `minimal`**.
+
+| `OPENCODE_TARGET` | Extras over `minimal` | Notes |
+| --- | --- | --- |
+| `minimal` | none | **Default**. Full coding base + PDF tools; no Playwright, Zig, Go, Rust. |
+| `webdev` | Playwright MCP + headless Chromium; optional Browse | `ENABLE_PLAYWRIGHT=0` disables MCP at runtime. `ENABLE_BROWSE=1` builds + enables Browse; rebuild to add it. |
+| `zig` | `zig`, `zls` (`ZIG_VERSION`, `ZLS_VERSION`) | Pinned Zig flavor; no browser. |
+| `go` | `go`, `gopls`, `dlv`, `golangci-lint` (`GO_VERSION`) | Pinned Go flavor; no browser. |
+| `rust` | `rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer` (`RUST_VERSION`) | Pinned Rust flavor; no browser. |
+| `full` | `webdev` + `zig` + `go` + `rust` + Browse/Playwright | Kitchen-sink image; larger build/disk. |
+
+`minimal` includes git, ripgrep, `fd`, patching, native-build essentials,
+Python, `gh`, shell/network/archive tools, plus **PDF tools**: `poppler-utils`,
+`poppler-data`, `qpdf`, `ghostscript`, `mupdf-tools`, `pdfgrep`, `pdftk-java`
+(`pdftotext`, `pdfinfo`, `pdftoppm`, `pdftocairo`, `pdfimages`, `pdfunite`,
+`qpdf`, `gs`, `mutool`, `pdfgrep`, `pdftk`). OCR (`ocrmypdf`/`tesseract`) is
+not included.
+
+Examples:
+
+```bash
+# Language-specific or web flavor
+OPENCODE_TARGET=webdev docker compose up -d --build
+OPENCODE_TARGET=zig docker compose up -d --build
+OPENCODE_TARGET=go docker compose up -d --build
+OPENCODE_TARGET=rust docker compose up -d --build
+
+# Webdev + real-browser MCP extension
+OPENCODE_TARGET=webdev ENABLE_BROWSE=1 docker compose up -d --build
+# Install the extension and pair it if needed:
+#   docker compose exec opencode browse pair
+
+# Everything
+OPENCODE_TARGET=full docker compose up -d --build
+
+# Or build every local flavor:
+docker buildx bake -f docker-bake.hcl all
+```
+
+Plain `docker build -f Dockerfile.opencode .` builds `minimal`; explicitly use
+`--target webdev`, `--target zig`, `--target go`, `--target rust`,
+`--target full`, or `--target minimal`. Avoid relying on mutable `latest`;
+choose an explicit flavor tag (`minimal`, `webdev`, `zig`, `go`, `rust`,
+`full`) or a versioned tag. In production pin immutable versioned images,
+ideally by digest.
 
 After changing `.env`, recreate the affected containers (restart alone is not
 enough; provider keys are consumed by `opencode` too):

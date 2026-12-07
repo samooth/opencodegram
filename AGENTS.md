@@ -126,6 +126,18 @@ Main modules:
 | `debuglog.ts` | Numbered breadcrumbs (`D###`) in `data/debug.log`, opt-in via `DEBUG_TRACE_ENABLED` |
 | `i18n.ts` | Process locale and `t()` strings for the card |
 
+### Docker flavors
+
+`Dockerfile.opencode` shares one `base`; targets are `minimal` (default,
+`latest=minimal`, full coding base + PDF), `webdev` (Playwright + Chromium +
+optional Browse), `zig` (Zig + ZLS), `go`, `rust`, `full`. `docker-bake.hcl`
+publishes `minimal`/`latest`, `webdev`, `zig`, `go`, `rust`, `full`. Compose
+uses `OPENCODE_TARGET=minimal|webdev|zig|go|rust|full`. PDF tools in base:
+`poppler-utils`, `poppler-data`, `qpdf`, `ghostscript`, `mupdf-tools`,
+`pdfgrep`, `pdftk-java`, `pdftoppm`, `pdftotext`, `qpdf`, `gs`, `mutool`, plus
+rendering fonts. Conditional MCP registration: `ENABLE_PLAYWRIGHT`,
+`ENABLE_BROWSE`. `minimal` keeps `ENABLE_PLAYWRIGHT=0`, `ENABLE_BROWSE=0`.
+
 ## Routing invariants
 
 - A route is `chatId:threadId` (`threadId` omitted for the main chat).
