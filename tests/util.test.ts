@@ -142,3 +142,12 @@ describe("agent monologue filter", () => {
     expect(isAgentMonologue("Individual")).toBe(false);
   });
 });
+
+describe("sessionDisplayName", () => {
+  test("prefers trimmed topic title, then final directory segment, then fallback", async () => {
+    const { sessionDisplayName } = await import("../src/util.js");
+    expect(sessionDisplayName({ topicTitle: "  Mi título  ", directory: "/repo/proyecto" }, "ses_x")).toBe("Mi título");
+    expect(sessionDisplayName({ topicTitle: "   ", directory: "/repo/proyecto/" }, "ses_x")).toBe("proyecto");
+    expect(sessionDisplayName({ directory: "" }, "ses_x")).toBe("ses_x");
+  });
+});

@@ -22,7 +22,7 @@ import { collectStats, renderStatsPanel, writeStatsReport, type StatsPeriod, typ
 import { isShellTool, parseShellCommand } from "./status-render.js";
 import { showSessionPicker } from "./messages.js";
 import { startPrompt } from "./prompt.js";
-import { clampText, copyTextButton, esc, markdownToHtml, sessionHeader, shortSessionId, threadOpts, truncate } from "./util.js";
+import { clampText, copyTextButton, esc, markdownToHtml, sessionDisplayName, sessionHeader, shortSessionId, threadOpts, truncate } from "./util.js";
 import { assistantText, buildLastTurnCard, contextItems } from "./syncview.js";
 import { cancelAutoRetry } from "./autoretry.js";
 import { clearRetryNotice } from "./events.js";
@@ -1126,7 +1126,7 @@ async function handleTargetPick(
     return;
   }
   deps.pendingTargetByRoute?.set(route, { chatId, threadId, sessionId: sid, at: Date.now() });
-  const name = (s.topicTitle ?? s.directory?.split("/").pop() ?? "sesión").slice(0, 60);
+  const name = sessionDisplayName(s, "sesión").slice(0, 60);
   if (messageId !== undefined) {
     await deps.tg.editRichMessage(
       chatId,

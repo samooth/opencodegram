@@ -1,6 +1,6 @@
 import type { BotDeps } from "../context.js";
 import type { TelegramCallbackQuery } from "../telegram.js";
-import { esc, threadOpts } from "../util.js";
+import { esc, sessionDisplayName, threadOpts } from "../util.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -54,7 +54,7 @@ export async function handleHistory(deps: BotDeps, cq: TelegramCallbackQuery, ch
     return;
   }
   try {
-    const name = (s.topicTitle || "").trim() || s.directory?.split("/").filter(Boolean).pop() || sessionId;
+    const name = sessionDisplayName(s, sessionId);
     const safeName = String(name).replace(/[^\w.-]+/g, "_").slice(0, 40) || sessionId.slice(0, 12);
     const blocks = deps.transcript.blocksOf(s).length;
     // Backfill user prompts from OpenCode's message history so the exports
@@ -124,7 +124,7 @@ export async function handleHistoryFormatPicker(deps: BotDeps, cq: TelegramCallb
     await deps.tg.sendRichMessage(chatId, "⚠️ La sesión ya no está disponible.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
-  const name = (s.topicTitle || "").trim() || s.directory?.split("/").filter(Boolean).pop() || sessionId;
+  const name = sessionDisplayName(s, sessionId);
   await deps.tg.sendRichMessage(chatId, `📥 <b>Exportar historial</b> · ${esc(name)}\nElige formato:`, {
     ...threadOpts(threadId),
     reply_markup: {

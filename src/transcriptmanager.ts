@@ -4,7 +4,7 @@ import type { TelegramClient } from "./telegram.js";
 import type { CardView, ChatSession } from "./types.js";
 import type { InlineButton, InlineKeyboard } from "./apitypes.js";
 import type { SessionStore } from "./store.js";
-import { clampText, copyTextButton, esc, markdownToHtml, modeIcon, sessionHeader, truncate } from "./util.js";
+import { clampText, copyTextButton, esc, markdownToHtml, modeIcon, sessionDisplayName, sessionHeader, truncate } from "./util.js";
 import { isShellTool, parseShellCommand } from "./status-render.js";
 import {
   paginateTranscript,
@@ -335,7 +335,7 @@ export function createTranscriptManager({ tg, store, threadOptsFor, renderResour
    */
   const exportTranscriptHtml = (s: ChatSession, userPrompts: string[] = []): string => {
     const blocks = blocksOf(s);
-    const name = (s.topicTitle || "").trim() || s.directory?.split("/").filter(Boolean).pop() || s.sessionId;
+    const name = sessionDisplayName(s, s.sessionId);
     const title = esc(name);
     // Group blocks by turn, mirroring the Markdown/JSON-LD exporters.
     const byTurn = new Map<number, TranscriptBlock[]>();
@@ -857,7 +857,7 @@ ${body}
   /** Render the transcript as Markdown (for export/training). */
   const exportTranscriptMarkdown = (s: ChatSession, userPrompts: string[] = []): string => {
     const blocks = blocksOf(s);
-    const name = (s.topicTitle || "").trim() || s.directory?.split("/").filter(Boolean).pop() || s.sessionId;
+    const name = sessionDisplayName(s, s.sessionId);
     const lines: string[] = [];
     lines.push(`# ${name}`);
     lines.push("");
@@ -933,7 +933,7 @@ ${body}
   /** Render the transcript as JSON-LD dataset (for AI training). */
   const exportTranscriptJsonLd = (s: ChatSession, userPrompts: string[] = []): string => {
     const blocks = blocksOf(s);
-    const name = (s.topicTitle || "").trim() || s.directory?.split("/").filter(Boolean).pop() || s.sessionId;
+    const name = sessionDisplayName(s, s.sessionId);
     const byTurn = new Map<number, TranscriptBlock[]>();
     const noTurn: TranscriptBlock[] = [];
     for (const b of blocks) {

@@ -207,6 +207,21 @@ export function projectLabel(directory?: string): string {
   return `${projectEmoji(directory)} ${name}`;
 }
 
+/**
+ * Human-readable session name shared by cards, history exports and transcripts.
+ * Prefer an explicit title, then the final directory segment, then `fallback`.
+ */
+export function sessionDisplayName(
+  session: { sessionId?: string; topicTitle?: string; directory?: string } | null | undefined,
+  fallback?: string,
+): string {
+  const title = (session?.topicTitle ?? "").trim();
+  if (title) return title;
+  const directory = session?.directory?.split("/").filter(Boolean).pop();
+  if (directory) return directory;
+  return fallback || session?.sessionId || "sesión";
+}
+
 export function sessionHeader(session?: { sessionId?: string; topicTitle?: string; directory?: string; model?: { id?: string; providerID?: string; variant?: string }; parentId?: string } | null, fallbackId?: string, showName = true, icon = "📌"): string {
   const sid = (session?.sessionId ?? fallbackId ?? "").trim();
   if (!sid) return "";
@@ -214,9 +229,7 @@ export function sessionHeader(session?: { sessionId?: string; topicTitle?: strin
   // One compact line: <icon> name · id · provider/model. Telegram rich HTML
   // collapses bare "\n", so keep the whole header on a single line.
   if (!session || !showName) return `${icon} <code>${esc(short)}</code><br/><br/>`;
-  let name = (session?.topicTitle ?? "").trim();
-  if (!name && session?.directory) name = session.directory.split("/").filter(Boolean).pop() || "";
-  if (!name) name = sid.slice(0, 16);
+  const name = sessionDisplayName(session, sid.slice(0, 16));
   const parts = [`${icon} <b>${esc(name)}</b> · <code>${esc(short)}</code>`];
   if (session?.model?.id) {
     parts.push(`<code>${esc(session.model.providerID ?? "")}/${esc(session.model.id)}</code>${session.model.variant ? ` (${esc(session.model.variant)})` : ""}`);
