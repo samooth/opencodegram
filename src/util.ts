@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 /** OpenCode's `question` tool renders its own form block, never raw JSON. */
 export function isFormTool(name: string): boolean {
   const n = (name || "").toLowerCase();
@@ -222,6 +224,30 @@ export function sessionDisplayName(
   // An explicit empty fallback means "no local name": the caller decides
   // (e.g. the session picker asks OpenCode before showing an id).
   return fallback ?? session?.sessionId ?? "sesión";
+}
+
+/**
+ * Project directory of a session: the session's own, else the configured
+ * default. `undefined` when neither names one, so the caller can let OpenCode
+ * pick its own working directory (or render a placeholder).
+ */
+export function sessionDirectoryOrNull(
+  session?: { directory?: string } | null,
+  config?: { OPENCODE_DIRECTORY?: string },
+): string | undefined {
+  return session?.directory ?? config?.OPENCODE_DIRECTORY;
+}
+
+/**
+ * Working directory for file/VCS/MCP commands: `sessionDirectoryOrNull`, else
+ * the process cwd, always as an absolute path. Single source of truth for the
+ * `session → config → cwd` rule.
+ */
+export function sessionDirectory(
+  session?: { directory?: string } | null,
+  config?: { OPENCODE_DIRECTORY?: string },
+): string {
+  return resolve(sessionDirectoryOrNull(session, config) ?? process.cwd());
 }
 
 export function sessionHeader(session?: { sessionId?: string; topicTitle?: string; directory?: string; model?: { id?: string; providerID?: string; variant?: string }; parentId?: string } | null, fallbackId?: string, showName = true, icon = "📌"): string {

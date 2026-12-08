@@ -20,6 +20,7 @@ import { issueWebCode } from "../webauth.js";
 import { rejectPermissionWithReason } from "../permission-reason.js";
 import { startPrompt } from "../prompt.js";
 import { fitCallbackValue } from "../callback-data.js";
+import { sessionDirectory, sessionDirectoryOrNull } from "../util.js";
 
 export async function cmd_start(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -135,7 +136,7 @@ export async function cmd_agents(deps: BotDeps, chatId: number, threadId: number
       await send("No hay sesión activa.");
       return true;
     }
-    const directory = s.directory ?? C.config.OPENCODE_DIRECTORY;
+    const directory = sessionDirectoryOrNull(s, C.config);
     const agents = await C.oc.listAgents(directory);
     if (!agents.length) {
       await send("no agents available. Configure agents in OpenCode.");
@@ -158,7 +159,7 @@ export async function cmd_skills(deps: BotDeps, chatId: number, threadId: number
   const C = ctx(deps);
   if (text === "/skills" || text === "/skill") {
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = sessionDirectory(s, C.config);
     const skills = await C.oc.listSkills(directory);
     if (!skills.length) {
       await send("no skills available.");

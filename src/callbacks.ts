@@ -22,7 +22,7 @@ import { collectStats, renderStatsPanel, writeStatsReport, type StatsPeriod, typ
 import { isShellTool, parseShellCommand } from "./status-render.js";
 import { showSessionPicker } from "./messages.js";
 import { startPrompt } from "./prompt.js";
-import { clampText, copyTextButton, esc, markdownToHtml, sessionDisplayName, sessionHeader, shortSessionId, threadOpts, truncate } from "./util.js";
+import { clampText, copyTextButton, esc, markdownToHtml, sessionDirectory, sessionDisplayName, sessionHeader, shortSessionId, threadOpts, truncate } from "./util.js";
 import { assistantText, buildLastTurnCard, contextItems } from "./syncview.js";
 import { cancelAutoRetry } from "./autoretry.js";
 import { clearRetryNotice } from "./events.js";
@@ -1425,7 +1425,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   const mcpData = cq.data ?? "";
   if (mcpData.startsWith("mcp:")) {
     const s = getActiveSession(chatId, threadId);
-    const fallbackDirectory = s?.directory ?? deps.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const fallbackDirectory = sessionDirectory(s, deps.config);
     const directory = mcp.renderedMcpDirectory(chatId, threadId, fallbackDirectory);
     const parts = mcpData.split(":");
     const action = parts[1];

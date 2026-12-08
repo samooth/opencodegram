@@ -13,7 +13,7 @@ import type { OpenCodeBridge } from "./opencode.js";
 import type { TelegramClient } from "./telegram.js";
 import type { ChatSession } from "./types.js";
 import type { MetricsStore } from "./metrics.js";
-import { esc, sessionHeader, shortSessionId, threadOpts, projectLabel, clampText } from "./util.js";
+import { clampText, esc, projectLabel, sessionDirectoryOrNull, sessionHeader, shortSessionId, threadOpts } from "./util.js";
 import { formatBytes } from "./files/index.js";
 import { BOT_COMMANDS } from "./botcommands.js";
 import { isDangerousCommand } from "./dangerous.js";
@@ -257,7 +257,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
   async function showCommands(chatId: number, threadId?: number): Promise<void> {
     let s = getActiveSession(chatId, threadId);
     if (!s && restoreActiveSession) s = await restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? config.OPENCODE_DIRECTORY;
+    const directory = sessionDirectoryOrNull(s, config);
     const cmds = (await oc.listCommands(directory)) as CommandRow[];
     if (!cmds.length) {
       await tg.sendRichMessage(chatId, "No hay comandos disponibles.", threadOpts(threadId));
@@ -315,7 +315,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     const targetId = modelTargetSessionByScope.get(scope);
     let s = targetId ? (findSessionById?.(targetId) ?? getActiveSession(chatId, threadId)) : getActiveSession(chatId, threadId);
     if (!s && !targetId && restoreActiveSession) s = await restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? config.OPENCODE_DIRECTORY;
+    const directory = sessionDirectoryOrNull(s, config);
     let raw: ModelRow[];
     const now = Date.now();
     // The model list depends on the project directory: cache per directory.
@@ -430,7 +430,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     const botUptime = botUptimeText();
     let title = s?.sessionId ? "(loading…)" : "none";
     let modelLine = "—";
-    let directory = s?.directory ?? config.OPENCODE_DIRECTORY ?? "—";
+    let directory = sessionDirectoryOrNull(s, config) ?? "—";
     let tokensLine = "—";
     let costLine = "—";
     let updatedLine = "—";

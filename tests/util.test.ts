@@ -155,3 +155,20 @@ describe("sessionDisplayName", () => {
     expect(sessionDisplayName({ topicTitle: "  " }, "")).toBe("");
   });
 });
+
+describe("sessionDirectory", () => {
+  test("prefers the session directory, then the configured default, then the cwd", async () => {
+    const { resolve } = await import("node:path");
+    const { sessionDirectory, sessionDirectoryOrNull } = await import("../src/util.js");
+    expect(sessionDirectory({ directory: "/repo/a" }, { OPENCODE_DIRECTORY: "/repo/b" })).toBe(resolve("/repo/a"));
+    expect(sessionDirectory(undefined, { OPENCODE_DIRECTORY: "/repo/b" })).toBe(resolve("/repo/b"));
+    expect(sessionDirectory(undefined, {})).toBe(resolve(process.cwd()));
+    expect(sessionDirectory(null, undefined)).toBe(resolve(process.cwd()));
+    // Relative configuration is normalized so every command sees one absolute base.
+    expect(sessionDirectory(undefined, { OPENCODE_DIRECTORY: "relative/dir" })).toBe(resolve("relative/dir"));
+    // The nullable variant lets the caller keep "no directory" (OpenCode decides).
+    expect(sessionDirectoryOrNull({ directory: "" }, { OPENCODE_DIRECTORY: "/repo/b" })).toBe("");
+    expect(sessionDirectoryOrNull(undefined, {})).toBeUndefined();
+    expect(sessionDirectoryOrNull(undefined, { OPENCODE_DIRECTORY: "/repo/b" })).toBe("/repo/b");
+  });
+});

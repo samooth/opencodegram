@@ -8,7 +8,7 @@ import type { FormField, FormState, PermissionInfo } from "./context.js";
 import type { SettingsStore } from "./settings.js";
 import { renderForm, formKeyboard } from "./formui.js";
 import { closeThoughts, createTurnActivity, finishTool, recordThought, recordThoughtDelta, recordTool, updateToolDetail } from "./activity.js";
-import { clampText, esc, markdownToHtml, sessionHeader, threadOpts, toolIcon, truncate } from "./util.js";
+import { clampText, esc, markdownToHtml, sessionDirectory, sessionHeader, threadOpts, toolIcon, truncate } from "./util.js";
 import { splitBySections, splitMarkdown } from "./transcript.js";
 import { logger } from "./logger.js";
 import { fitCallbackValue } from "./callback-data.js";
@@ -672,7 +672,7 @@ const handleSessionStepEnded: EventHandler = async (event, deps) => {
       // A large set is a working-tree snapshot, not turn artifacts: skip it.
       if (settings2.autoArtifacts && unique.length && unique.length <= MAX_ARTIFACT_CANDIDATES) {
         const artifactThread = s.targetThreadId ?? s.threadId ?? resolveThreadId(sessionId);
-        const base = s.directory ?? process.cwd();
+        const base = sessionDirectory(s, deps.config);
         for (const relativePath of unique.slice(0, MAX_ARTIFACTS)) {
           seen.add(relativePath);
           try {

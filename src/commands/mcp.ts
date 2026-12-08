@@ -2,6 +2,7 @@ import type { BotDeps, SendFn } from "../context.js";
 import * as mcp from "../mcp.js";
 import { clampText, esc } from "../util.js";
 import { ctx } from "./shared.js";
+import { sessionDirectory } from "../util.js";
 
 export async function cmd_mcp(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -9,7 +10,7 @@ export async function cmd_mcp(deps: BotDeps, chatId: number, threadId: number | 
     const args = text.slice(4).trim().split(/\s+/).filter(Boolean);
     const subcommand = (args[0] ?? "list").toLowerCase();
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = sessionDirectory(s, C.config);
     const sourceKey = mcp.mcpRouteKey(chatId, threadId);
 
     if (subcommand === "list" || subcommand === "ls" || subcommand === "status") {

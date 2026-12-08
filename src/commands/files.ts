@@ -1,10 +1,10 @@
-import { resolve } from "node:path";
 import type { BotDeps, SendFn } from "../context.js";
 import { createZipArchive, fileErrorMessage, formatBytes, prepareDocument, treeDirectory } from "../files/index.js";
 import { esc, threadOpts } from "../util.js";
 import { logger } from "../logger.js";
 import { ctx } from "./shared.js";
 import { parseListArgs, parseFindArgs, parseReadArgs } from "./sessions.js";
+import { sessionDirectory } from "../util.js";
 
 export async function cmd_file(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -15,7 +15,7 @@ export async function cmd_file(deps: BotDeps, chatId: number, threadId: number |
       return true;
     }
     const s = await C.restoreActiveSession(chatId, threadId);
-    const base = resolve(s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd());
+    const base = sessionDirectory(s, C.config);
     try {
       const doc = await prepareDocument(base, rawPath);
       const progress = await C.tg.sendRichMessage(chatId, `📎 Sending <b>${esc(doc.name)}</b> (${formatBytes(doc.size)})…`, threadOpts(threadId));
@@ -75,7 +75,7 @@ export async function cmd_zip(deps: BotDeps, chatId: number, threadId: number | 
   if (text === "/zip" || text.startsWith("/zip ")) {
     const rawPath = text.slice("/zip".length).trim() || ".";
     const s = await C.restoreActiveSession(chatId, threadId);
-    const base = resolve(s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd());
+    const base = sessionDirectory(s, C.config);
     let archive: Awaited<ReturnType<typeof createZipArchive>> | undefined;
     const progress = await C.tg.sendRichMessage(chatId, "🗜 Creating archive…", threadOpts(threadId));
     try {
@@ -147,7 +147,7 @@ export async function cmd_tree(deps: BotDeps, chatId: number, threadId: number |
     const depth = depthPart ? parseInt(depthPart, 10) : 3;
     const base = (await (async () => {
       const s = await C.restoreActiveSession(chatId, threadId);
-      return s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+      return sessionDirectory(s, C.config);
     })());
     try {
       const t = await treeDirectory(base, path, Number.isFinite(depth) ? depth : 3);

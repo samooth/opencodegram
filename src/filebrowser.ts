@@ -19,7 +19,7 @@ import {
 import type { TelegramCallbackQuery, TelegramClient } from "./telegram.js";
 import type { ChatSession } from "./types.js";
 import type { ChatSettings } from "./settings.js";
-import { esc, threadOpts, truncate } from "./util.js";
+import { esc, sessionDirectory, threadOpts, truncate } from "./util.js";
 
 export type FileBrowserDeps = {
   tg: TelegramClient;
@@ -99,7 +99,7 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
 
   function baseFor(chatId: number, threadId?: number): string {
     const session = getActiveSession(chatId, threadId);
-    return session?.directory ?? config.OPENCODE_DIRECTORY ?? process.cwd();
+    return sessionDirectory(session, config);
   }
 
   function remember(chatId: number, messageId: number, view: View): void {

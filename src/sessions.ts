@@ -8,7 +8,7 @@ import type { SessionStore } from "./store.js";
 import type { SettingsStore } from "./settings.js";
 import type { TelegramClient } from "./telegram.js";
 import type { ChatSession } from "./types.js";
-import { clampText, esc, projectEmoji, sessionHeader, threadOpts } from "./util.js";
+import { clampText, esc, projectEmoji, sessionDirectory, sessionHeader, threadOpts } from "./util.js";
 import { logger } from "./logger.js";
 import { createTurnActivity } from "./activity.js";
 
@@ -77,7 +77,7 @@ export function resolveRepoDirectory(config: Config | Record<string, unknown>, n
 }
 
 export function confineSessionDirectory(config: Config | Record<string, unknown>, input?: string): string {
-  const root = resolve(getReposDirectory(config) ?? (config as Config).OPENCODE_DIRECTORY ?? process.cwd());
+  const root = resolve(getReposDirectory(config) ?? sessionDirectory(null, config as Config));
   let rootReal = root;
   try { rootReal = realpathSync(root); } catch { /* keep lexical root */ }
   if (!input) return root;

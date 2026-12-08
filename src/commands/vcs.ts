@@ -3,6 +3,7 @@ import type { BotDeps, SendFn } from "../context.js";
 import * as vcs from "../vcs.js";
 import { colorDiff, esc } from "../util.js";
 import { ctx } from "./shared.js";
+import { sessionDirectory, sessionDirectoryOrNull } from "../util.js";
 
 export async function cmd_vcs(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -10,7 +11,7 @@ export async function cmd_vcs(deps: BotDeps, chatId: number, threadId: number | 
     const args = text.slice(4).trim().split(/\s+/).filter(Boolean);
     const subcommand = args[0]?.toLowerCase();
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = sessionDirectory(s, C.config);
 
     if (!subcommand || subcommand === "status") {
       try {
@@ -60,7 +61,7 @@ export async function cmd_branches(deps: BotDeps, chatId: number, threadId: numb
   const C = ctx(deps);
   if (text === "/branches" || text === "/branch" || text.startsWith("/branch ")) {
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = sessionDirectory(s, C.config);
     const parts = text.split(/\s+/).filter(Boolean);
     const subcommand = parts[1]?.toLowerCase();
     if (!subcommand || subcommand === "list" || subcommand === "ls") {
@@ -114,7 +115,7 @@ export async function cmd_stage(deps: BotDeps, chatId: number, threadId: number 
       return true;
     }
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = sessionDirectory(s, C.config);
     try {
       const result = await vcs.vcsStage(directory, path);
       await send(`✅ ${esc(result.output)}`);
@@ -135,7 +136,7 @@ export async function cmd_unstage(deps: BotDeps, chatId: number, threadId: numbe
       return true;
     }
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = sessionDirectory(s, C.config);
     try {
       const result = await vcs.vcsUnstage(directory, path);
       await send(`✅ ${esc(result.output)}`);
@@ -162,7 +163,7 @@ export async function cmd_commit(deps: BotDeps, chatId: number, threadId: number
         return true;
       }
       const s = await C.restoreActiveSession(chatId, threadId);
-      const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+      const directory = sessionDirectory(s, C.config);
       try {
         const result = await vcs.vcsCommit(directory, message);
         await send(`✅ ${esc(result.output)}`);
@@ -181,7 +182,7 @@ export async function cmd_worktree(deps: BotDeps, chatId: number, threadId: numb
   const C = ctx(deps);
   if (text === "/worktrees") {
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY;
+    const directory = sessionDirectoryOrNull(s, C.config);
     try {
       const list = await C.oc.worktreeList(directory);
       if (!list.length) {
@@ -199,7 +200,7 @@ export async function cmd_worktree(deps: BotDeps, chatId: number, threadId: numb
     const args = text.slice("/worktree".length).trim().split(/\s+/).filter(Boolean);
     const subcommand = (args[0] ?? "list").toLowerCase();
     const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = sessionDirectory(s, C.config);
 
     if (subcommand === "list" || subcommand === "ls") {
       try {
