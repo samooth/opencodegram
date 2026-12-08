@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { buildDigestParts, buildLastTurnCard, digestStats } from "../src/syncview.js";
+import { buildDigestParts, buildLastTurnCard, contextItems, contextLine, digestStats, isConversationItem, lastAssistantText, lastUserText } from "../src/syncview.js";
 import type { ChatSession } from "../src/types.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -145,5 +145,38 @@ describe("last-turn card (Conectar //sync)", () => {
     const card = buildLastTurnCard(makeSession(), [], { sessionId: "ses_x", note: "✅ Sesión conectada" })[0];
     expect(card.html).toContain("Sesión conectada");
     expect(card.html).toContain("Sin respuesta todavía");
+  });
+});
+
+describe("context helpers shared with /context", () => {
+  test("contextItems accepts an array or a {data} envelope", () => {
+    expect(contextItems([{ role: "user" }])).toEqual([{ role: "user" }]);
+    expect(contextItems({ data: [{ role: "user" }] })).toEqual([{ role: "user" }]);
+    expect(contextItems(null)).toEqual([]);
+  });
+
+  test("lastUserText/lastAssistantText take the last non-empty entry", () => {
+    const items = [userItem("primera"), assistantItem("respuesta"), userItem("última pregunta")];
+    expect(lastUserText(items)).toBe("última pregunta");
+    expect(lastAssistantText(items)).toBe("respuesta");
+    expect(lastAssistantText([userItem("solo")])).toBe("");
+    expect(lastUserText([])).toBe("");
+  });
+
+  test("contextLine renders one compact line and skips non-conversation roles", () => {
+    expect(contextLine(userItem("hola  mundo"))).toBe("👤 <b>user</b>: hola mundo");
+    expect(contextLine(assistantItem("ok"))).toBe("🤖 <b>assistant</b>: ok");
+    expect(contextLine(assistantItem("", ["bash"]))).toBe("🤖 <b>assistant</b>: 🔧 bash");
+    expect(contextLine({ role: "compaction", summary: "resumen\nextra" })).toBe("📦 <b>compaction</b>: resumen");
+    expect(contextLine({ role: "idle" })).toBe("");
+    expect(contextLine({ role: "user", text: "" })).toBe("");
+  });
+
+  test("isConversationItem drops idle entries and empty assistants", () => {
+    expect(isConversationItem(userItem("x"))).toBe(true);
+    expect(isConversationItem({ role: "idle" })).toBe(false);
+    expect(isConversationItem(assistantItem(""))).toBe(false);
+    expect(isConversationItem(assistantItem("", ["bash"]))).toBe(true);
+    expect(isConversationItem({ role: "compaction", summary: "s" })).toBe(true);
   });
 });

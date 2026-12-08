@@ -416,3 +416,43 @@ describe("handleCommand routing", () => {
     expect(sends[0]).toContain("Permisos no disponibles");
   });
 });
+
+describe("/context", () => {
+  test("renders the window, tokens and last messages through the shared context helpers", async () => {
+    const { deps } = harness({ sessionId: "ses_ctx", directory: base } as any);
+    const oc = deps.oc as any;
+    oc.client = {
+      session: {
+        get: async () => ({
+          model: { id: "gpt-x", providerID: "prov" },
+          tokens: { input: 10, output: 5, reasoning: 2, cache: { read: 7 } },
+          cost: 0.123,
+          time: { updated: 1_700_000_000_000 },
+        }),
+      },
+      model: { list: async () => ({ data: [{ id: "gpt-x", providerID: "prov", limit: { context: 128000 } }] }) },
+    };
+    oc.context = async () => ({
+      data: [
+        { role: "user", text: "primera pregunta" },
+        { role: "assistant", content: [{ type: "text", text: "respuesta vieja" }] },
+        { role: "user", text: "última pregunta" },
+        { role: "assistant", content: [{ type: "text", text: "respuesta final" }] },
+        { role: "idle" },
+      ],
+    });
+    const { cmd_context } = await import("../src/commands/sessions.js");
+    const sent: string[] = [];
+    const handled = await cmd_context(deps, 123, 7, "/context", (async (html: string) => {
+      sent.push(html);
+    }) as SendFn);
+
+    expect(handled).toBe(true);
+    expect(sent[0]).toContain("🧠 Context");
+    expect(sent[0]).toContain("Window");
+    expect(sent[0]).toContain("Last user:</b> última pregunta");
+    expect(sent[0]).toContain("Last assistant:</b> respuesta final");
+    expect(sent[0]).toContain("👤 <b>user</b>: última pregunta");
+    expect(sent[0]).not.toContain("idle");
+  });
+});

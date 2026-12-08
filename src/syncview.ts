@@ -211,6 +211,52 @@ export function lastAssistantText(items: DigestItem[]): string {
   return "";
 }
 
+/** Last user prompt from a context dump, same rules as `lastAssistantText`. */
+export function lastUserText(items: DigestItem[]): string {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (itemRole(item) !== "user") continue;
+    const raw = item.text;
+    const text = typeof raw === "string" ? raw : raw ? JSON.stringify(raw) : "";
+    if (text.trim()) return text.trim();
+  }
+  return "";
+}
+
+/** True when a context item carries conversation content: user, compaction, or an assistant with text/tools. */
+export function isConversationItem(item: DigestItem): boolean {
+  const role = itemRole(item);
+  if (role === "user" || role === "compaction") return true;
+  if (role !== "assistant") return false;
+  return assistantText(item) !== "" || assistantTools(item).length > 0;
+}
+
+/**
+ * One compact `👤 <b>user</b>: …` line for `/context`'s recent list.
+ * Returns "" for roles that carry no conversation content (idle, empty assistants).
+ */
+export function contextLine(item: DigestItem): string {
+  const role = itemRole(item);
+  let body = "";
+  if (role === "user") {
+    const raw = item.text;
+    body = typeof raw === "string" ? raw : raw ? JSON.stringify(raw) : "";
+  } else if (role === "assistant") {
+    body = assistantText(item).replace(/\s+/g, " ").trim();
+    if (!body) body = "🔧 " + assistantTools(item).join(", ");
+  } else if (role === "compaction") {
+    body = String(item.summary ?? "").split("\n")[0].slice(0, 120);
+  } else {
+    return "";
+  }
+  body = body.replace(/\s+/g, " ").trim().slice(0, 160);
+  // Nothing to show (empty prompt, empty compaction, assistant without text or
+  // tools): skip the line instead of printing a placeholder.
+  if (!body) return "";
+  const icon = role === "user" ? "👤" : role === "assistant" ? "🤖" : "📦";
+  return `${icon} <b>${esc(role)}</b>: ${esc(body)}`;
+}
+
 /**
  * Single clean card for /sync and "Conectar": the LAST user prompt and the
  * LAST assistant answer, with the session header. The old 40-message digest

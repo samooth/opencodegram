@@ -2,7 +2,7 @@ import { t } from "../i18n.js";
 import type { BotDeps, SendFn } from "../context.js";
 import { colorDiff, esc, shortSessionId } from "../util.js";
 import { paginateTranscript } from "../transcript.js";
-import { buildLastTurnCard } from "../syncview.js";
+import { buildLastTurnCard, contextItems, contextLine, isConversationItem, lastAssistantText, lastUserText } from "../syncview.js";
 import { cancelAutoRetry } from "../autoretry.js";
 import { ctx, isRouteAdmin } from "./shared.js";
 import { fitCallbackValue } from "../callback-data.js";
@@ -331,59 +331,14 @@ export async function cmd_context(deps: BotDeps, chatId: number, threadId: numbe
         C.oc.context(s.sessionId),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("OpenCode no responde (timeout)")), 8000)),
       ]);
-      const items = (Array.isArray(ctxData) ? ctxData : ((ctxData as { data?: unknown })?.data ?? [])) as Array<Record<string, unknown>>;
-      const meaningful = items.filter((m: Record<string, unknown>) => {
-        const role = m.role ?? m.type;
-        if (role === "idle") return false;
-        if (role === "assistant") {
-          const parts = Array.isArray(m.content) ? m.content : [];
-          const hasText = parts.some((p: Record<string, unknown>) => p.type === "text" && p.text);
-          const hasTool = parts.some((p: Record<string, unknown>) => p.type === "tool");
-          return hasText || hasTool;
-        }
-        return role === "user" || role === "compaction";
-      });
-      const sliced = meaningful.slice(-6);
-      const summaries = sliced
-        .map((m: Record<string, unknown>) => {
-          const role = m.role ?? m.type ?? "msg";
-          let body = "";
-          if (role === "user") {
-            const t = m.text;
-            body = typeof t === "string" ? t : t ? JSON.stringify(t) : "";
-          } else if (role === "assistant") {
-            const parts = Array.isArray(m.content) ? m.content : [];
-            const texts = parts
-              .filter((p: Record<string, unknown>) => p.type === "text")
-              .map((p: Record<string, unknown>) => {
-                const t = p.text;
-                return typeof t === "string" ? t : t ? JSON.stringify(t) : "";
-              });
-            const tools = parts.filter((p: Record<string, unknown>) => p.type === "tool").map((p: Record<string, unknown>) => p.name ?? p.tool ?? "tool");
-            body = texts.join(" ").trim();
-            if (!body && tools.length) body = "🔧 " + tools.join(", ");
-          } else if (role === "compaction") {
-            body = (m.summary ?? "").toString().split("\n")[0].slice(0, 120);
-          }
-          body = body.replace(/\s+/g, " ").trim().slice(0, 160);
-          const icon = role === "user" ? "👤" : role === "assistant" ? "🤖" : role === "compaction" ? "📦" : "•";
-          return icon + " <b>" + esc(String(role)) + "</b>: " + esc(body || "(no text)");
-        })
+      const items = contextItems(ctxData);
+      const summaries = items
+        .filter(isConversationItem)
+        .slice(-6)
+        .map(contextLine)
         .filter(Boolean);
-      const lastUser = [...items].reverse().find((m: Record<string, unknown>) => (m.role ?? m.type) === "user");
-      const lastAssistant = [...items].reverse().find((m: Record<string, unknown>) => (m.role ?? m.type) === "assistant");
-      const lastUserText = lastUser ? (typeof lastUser.text === "string" ? lastUser.text : JSON.stringify(lastUser.text ?? "")).slice(0, 200) : "";
-      const lastAssistantText = lastAssistant
-        ? (Array.isArray(lastAssistant.content)
-            ? lastAssistant.content
-                .filter((p: Record<string, unknown>) => p.type === "text")
-                .map((p: Record<string, unknown>) => (typeof p.text === "string" ? p.text : JSON.stringify(p.text ?? "")))
-                .join(" ")
-            : ""
-          )
-            .toString()
-            .slice(0, 200)
-        : "";
+      const lastUser = lastUserText(items).slice(0, 200);
+      const lastAssistant = lastAssistantText(items).slice(0, 200);
       const tokenTable =
         "<table><tr><th>Metric</th><th>Value</th></tr><tr><td>Input</td><td>" +
         inTok.toLocaleString() +
@@ -411,8 +366,8 @@ export async function cmd_context(deps: BotDeps, chatId: number, threadId: numbe
         "",
         tokenTable,
         "",
-        lastUserText ? "<blockquote><b>Last user:</b> " + esc(lastUserText) + "</blockquote>" : "",
-        lastAssistantText ? "<blockquote><b>Last assistant:</b> " + esc(lastAssistantText) + "</blockquote>" : "",
+        lastUser ? "<blockquote><b>Last user:</b> " + esc(lastUser) + "</blockquote>" : "",
+        lastAssistant ? "<blockquote><b>Last assistant:</b> " + esc(lastAssistant) + "</blockquote>" : "",
         "",
         "<b>Recent messages</b>",
         summaries.join("\n") || "(none)",
@@ -469,7 +424,7 @@ export async function cmd_sync(deps: BotDeps, chatId: number, threadId: number |
         C.oc.context(s.sessionId),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("OpenCode no responde (timeout)")), 8000)),
       ]);
-      const items = (Array.isArray(ctxData) ? ctxData : ((ctxData as { data?: unknown })?.data ?? [])) as Array<Record<string, unknown>>;
+      const items = contextItems(ctxData);
       // One clean card with the last turn, not a 40-message digest.
       const parts = buildLastTurnCard(s, items, { sessionId: s.sessionId });
       for (let i = 0; i < parts.length; i++) {
