@@ -1,3 +1,4 @@
+import { fitCallbackValue } from "./callback-data.js";
 import { readFile } from "node:fs/promises";
 import type { OpenCodeBridge } from "./opencode.js";
 import { fileErrorMessage, prepareDocument, resolveSafePath } from "./files/index.js";
@@ -163,14 +164,30 @@ export async function readMcpResource(uri: string, directory?: string): Promise<
   return { error: "Unsupported URI scheme. Use /mcp resources to inspect it in OpenCode." };
 }
 
-export async function renderMcpList(oc: OpenCodeBridge, directory: string): Promise<{ text: string; keyboard: Array<Array<{ text: string; callback_data: string }>> }> {
+/** Directory chosen when a route rendered its current MCP keyboard. */
+const renderedDirectoryByRoute = new Map<string, string>();
+
+export function mcpRouteKey(chatId: number, threadId?: number): string {
+  return `${chatId}:${threadId ?? 0}`;
+}
+
+export function renderedMcpDirectory(chatId: number, threadId: number | undefined, fallback: string): string {
+  return renderedDirectoryByRoute.get(mcpRouteKey(chatId, threadId)) ?? fallback;
+}
+
+export async function renderMcpList(
+  oc: OpenCodeBridge,
+  directory: string,
+  sourceKey?: string,
+): Promise<{ text: string; keyboard: Array<Array<{ text: string; callback_data: string }>> }> {
+  if (sourceKey) renderedDirectoryByRoute.set(sourceKey, directory);
   const servers = await listMcpServers(oc, directory);
   const text = `<b>Servidores MCP</b>\n${formatMcpServers(servers)}\n\n<i>Directorio: ${esc(directory)}</i>`;
   const keyboard: Array<Array<{ text: string; callback_data: string }>> = servers.map((server) => {
     const buttons: Array<{ text: string; callback_data: string }> = [];
-    if (server.status === "connected") buttons.push({ text: "Desconectar", callback_data: `mcp:disconnect:${server.name}` });
-    else buttons.push({ text: "Conectar", callback_data: `mcp:connect:${server.name}` });
-    buttons.push({ text: "Eliminar", callback_data: `mcp:remove:${server.name}` });
+    if (server.status === "connected") buttons.push({ text: "Desconectar", callback_data: fitCallbackValue("mcp:disconnect:", server.name) });
+    else buttons.push({ text: "Conectar", callback_data: fitCallbackValue("mcp:connect:", server.name) });
+    buttons.push({ text: "Eliminar", callback_data: fitCallbackValue("mcp:remove:", server.name) });
     return buttons;
   });
   keyboard.push([{ text: "Recursos", callback_data: "mcp:resources" }, { text: "🏠 Panel", callback_data: "panel:home" }]);

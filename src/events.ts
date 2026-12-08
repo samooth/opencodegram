@@ -11,6 +11,7 @@ import { closeThoughts, createTurnActivity, finishTool, recordThought, recordTho
 import { clampText, esc, markdownToHtml, sessionHeader, threadOpts, toolIcon, truncate } from "./util.js";
 import { splitBySections, splitMarkdown } from "./transcript.js";
 import { logger } from "./logger.js";
+import { fitCallbackValue } from "./callback-data.js";
 import type { TodoItem } from "./todos.js";
 
 const MAX_ARTIFACT_CANDIDATES = 20;
@@ -1040,7 +1041,7 @@ const handlePermissionAsked: EventHandler = async (event, deps) => {
         ],
         [
           { text: "⛔ Reject", callback_data: `perm:reject:${requestId}` },
-          { text: "🚫 Reject with reason", callback_data: `perm:rejectreason:${requestId}` },
+          { text: "🚫 Reject with reason", callback_data: fitCallbackValue("perm:rejectreason:", requestId) },
         ],
       ],
     },

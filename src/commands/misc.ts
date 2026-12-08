@@ -19,6 +19,7 @@ import { RESOURCE_WIDGET_HTML } from "../widgets.js";
 import { issueWebCode } from "../webauth.js";
 import { rejectPermissionWithReason } from "../permission-reason.js";
 import { startPrompt } from "../prompt.js";
+import { fitCallbackValue } from "../callback-data.js";
 
 export async function cmd_start(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -145,7 +146,7 @@ export async function cmd_agents(deps: BotDeps, chatId: number, threadId: number
     const keyboard = (agents as Named[])
       .map((a) => ({ id: namedHandle(a), label: a.name ?? a.id ?? "" }))
       .filter((a) => a.id !== "")
-      .map((a) => [{ text: a.label, callback_data: `agent:${a.id}` }]);
+      .map((a) => [{ text: a.label, callback_data: fitCallbackValue("agent:", a.id) }]);
     keyboard.push([{ text: t("panel"), callback_data: "panel:home" }]);
     await send(`<b>Agents</b>\n\n${table}`, { reply_markup: { inline_keyboard: keyboard } });
     return true;
@@ -169,7 +170,7 @@ export async function cmd_skills(deps: BotDeps, chatId: number, threadId: number
     const keyboard = (skills as Named[])
       .map((k) => ({ id: namedHandle(k), label: k.name ?? k.id ?? "" }))
       .filter((k) => k.id !== "")
-      .map((k) => [{ text: k.label, callback_data: `skill:${k.id}` }]);
+      .map((k) => [{ text: k.label, callback_data: fitCallbackValue("skill:", k.id) }]);
     keyboard.push([{ text: t("panel"), callback_data: "panel:home" }]);
     await send(`<b>Skills</b>\n\n${table}\n\n<pre>${esc(json)}</pre>`, { reply_markup: { inline_keyboard: keyboard } });
     return true;

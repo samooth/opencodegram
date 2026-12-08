@@ -93,6 +93,7 @@ Main modules:
 | `events.ts` | OpenCode event stream to Telegram, artifacts, retries, final-answer delivery |
 | `panels.ts` | Panel, sessions, models and commands views |
 | `callbacks.ts` | Inline buttons, settings/profiles and permission decisions |
+| `callback-data.ts` | 64-byte `callback_data` payload packing with short-lived opaque refs |
 | `commands.ts` | Re-export of `commands/*` handlers and `KNOWN_COMMANDS` |
 | `commands/*` | Handler modules (sessions, files, vcs, forms, mcp, misc, shared) |
 | `messages.ts` | Access control, media download, command dispatch (prompts go through `prompt.ts`) |
@@ -168,7 +169,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (573 tests across 51 files):
+`bun test` covers (584 tests across 53 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to

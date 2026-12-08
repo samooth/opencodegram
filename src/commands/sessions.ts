@@ -5,6 +5,7 @@ import { paginateTranscript } from "../transcript.js";
 import { buildLastTurnCard } from "../syncview.js";
 import { cancelAutoRetry } from "../autoretry.js";
 import { ctx, isRouteAdmin } from "./shared.js";
+import { fitCallbackValue } from "../callback-data.js";
 
 export async function cmd_status(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -46,7 +47,7 @@ export async function cmd_new(deps: BotDeps, chatId: number, threadId: number | 
     }
     const repos = (deps.sessions.listRepoDirectories?.() ?? []);
     if (repos.length) {
-      const keyboard = repos.map((name) => [{ text: name, callback_data: `repo:${name}` }]);
+      const keyboard = repos.map((name) => [{ text: name, callback_data: fitCallbackValue("repo:", name) }]);
       await send(t("chooseRepo"), { reply_markup: { inline_keyboard: keyboard } });
       return true;
     }

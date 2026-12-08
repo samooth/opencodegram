@@ -10,10 +10,11 @@ export async function cmd_mcp(deps: BotDeps, chatId: number, threadId: number | 
     const subcommand = (args[0] ?? "list").toLowerCase();
     const s = await C.restoreActiveSession(chatId, threadId);
     const directory = s?.directory ?? C.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const sourceKey = mcp.mcpRouteKey(chatId, threadId);
 
     if (subcommand === "list" || subcommand === "ls" || subcommand === "status") {
       try {
-        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory);
+        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory, sourceKey);
         await send(listText, { reply_markup: { inline_keyboard: keyboard } });
       } catch (err) {
         await send(`❌ ${esc(String(err))}`);
@@ -29,7 +30,7 @@ export async function cmd_mcp(deps: BotDeps, chatId: number, threadId: number | 
       }
       try {
         await mcp.connectMcpServer(C.oc, name, directory);
-        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory);
+        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory, sourceKey);
         await send(`✅ Connected ${esc(name)}\n\n${listText}`, { reply_markup: { inline_keyboard: keyboard } });
       } catch (err) {
         await send(`❌ ${esc(String(err))}`);
@@ -45,7 +46,7 @@ export async function cmd_mcp(deps: BotDeps, chatId: number, threadId: number | 
       }
       try {
         await mcp.disconnectMcpServer(C.oc, name, directory);
-        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory);
+        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory, sourceKey);
         await send(`✅ Disconnected ${esc(name)}\n\n${listText}`, { reply_markup: { inline_keyboard: keyboard } });
       } catch (err) {
         await send(`❌ ${esc(String(err))}`);
@@ -61,7 +62,7 @@ export async function cmd_mcp(deps: BotDeps, chatId: number, threadId: number | 
       }
       try {
         await mcp.removeMcpServer(C.oc, name, directory);
-        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory);
+        const { text: listText, keyboard } = await mcp.renderMcpList(C.oc, directory, sourceKey);
         await send(`✅ Removed ${esc(name)}\n\n${listText}`, { reply_markup: { inline_keyboard: keyboard } });
       } catch (err) {
         await send(`❌ ${esc(String(err))}`);

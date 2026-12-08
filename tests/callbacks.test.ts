@@ -97,6 +97,110 @@ describe("settings callback", () => {
   });
 });
 
+describe("64-byte callback references", () => {
+  test("reject-with-reason buttons with long request ids recover the request id", async () => {
+    const { fitCallbackValue } = await import("../src/callback-data.js");
+    const requestId = `req_${"r".repeat(100)}`;
+    const data = fitCallbackValue("perm:rejectreason:", requestId);
+    expect(Buffer.byteLength(data, "utf8")).toBeLessThanOrEqual(64);
+
+    const deps = makeDeps();
+    deps.pendingPermissions = new Map();
+    deps.pendingPermissions.set(requestId, {
+      chatId: 123, sessionId: "ses", decided: false, label: "x", resource: "y",
+    } as any);
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(deps.awaitingReason.values().next().value).toBe(requestId);
+  });
+
+  test("repo buttons with long names recover the repository at click time", async () => {
+    const { fitCallbackValue } = await import("../src/callback-data.js");
+    const longName = `repository-${"x".repeat(100)}`;
+    const data = fitCallbackValue("repo:", longName);
+    expect(Buffer.byteLength(data, "utf8")).toBeLessThanOrEqual(64);
+
+    const deps = makeDeps();
+    let directory: string | undefined;
+    deps.sessions.createNewSession = async (_c: number, _d: boolean, _t: number | undefined, dir?: string) => { directory = dir; return undefined; };
+    deps.panels.replaceWithPanel = undefined;
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(directory).toBe(longName);
+  });
+
+  test("MCP clicks use the directory that rendered the keyboard, not the currently active session", async () => {
+    const { renderMcpList, mcpRouteKey } = await import("../src/mcp.js");
+    const rendered = await renderMcpList(
+      { client: { mcp: { list: async () => ({ data: [{ name: "files", status: "disconnected" }] }) } } } as any,
+      "/repo-original",
+      mcpRouteKey(123, undefined),
+    );
+    const data = rendered.keyboard
+      .flat()
+      .find((b) => b.callback_data.startsWith("mcp:connect:"))!.callback_data;
+
+    const deps = makeDeps();
+    deps.store.sessionsById.set("ses", { sessionId: "ses", directory: "/repo-other" } as any);
+    deps.store.rememberActiveRoute(123, undefined, "ses");
+    let locationDirectory: string | undefined;
+    (deps.oc as any).client.mcp = {
+      connect: async (args: { location: { directory: string } }) => { locationDirectory = args.location.directory; },
+    };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(locationDirectory).toBe("/repo-original");
+  });
+
+  test("MCP buttons with long server names recover the server name", async () => {
+    const { fitCallbackValue } = await import("../src/callback-data.js");
+    const longName = `mcp-${"s".repeat(100)}`;
+    const data = fitCallbackValue("mcp:connect:", longName);
+    expect(Buffer.byteLength(data, "utf8")).toBeLessThanOrEqual(64);
+
+    const deps = makeDeps();
+    let server: string | undefined;
+    (deps.oc as any).client.mcp = {
+      connect: async (args: { server: string }) => { server = args.server; },
+    };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(server).toBe(longName);
+  });
+
+  test("variant buttons with long ids recover the selected variant", async () => {
+    const { fitCallbackValue } = await import("../src/callback-data.js");
+    const longVariant = `variant-${"v".repeat(100)}`;
+    const data = fitCallbackValue("variant:", longVariant);
+    expect(Buffer.byteLength(data, "utf8")).toBeLessThanOrEqual(64);
+
+    const deps = makeDeps();
+    deps.store.sessionsById.set("ses_variant", { sessionId: "ses_variant" } as any);
+    deps.store.rememberActiveRoute(123, undefined, "ses_variant");
+    deps.pendingModelByChat = new Map();
+    deps.panels.modelPanels = new Map();
+    deps.panels.modelTargetSessionByScope = new Map();
+    const routeScope = "123:0";
+    deps.panels.userScope = () => routeScope;
+    deps.pendingModelByChat.set(routeScope, { id: "m", providerID: "p" });
+    let picked: string | undefined;
+    deps.oc.switchModel = async (_sid: string, model: { variant?: string }) => { picked = model.variant; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(picked).toBe(longVariant);
+  });
+});
+
 describe("callback protocol", () => {
   test("every dispatch prefix is declared once and sorted for longest match", () => {
     expect([...PREFIXES].sort()).toEqual(Object.keys(CALLBACK_DISPATCH).sort());

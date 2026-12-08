@@ -1,4 +1,5 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
+import { fitCallbackValue, resolveCallbackValue } from "./callback-data.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
 import { setLocale, t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
@@ -118,7 +119,7 @@ async function handlePerm(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numb
   const m = data.match(/^perm:(allow|always|reject|rejectreason):(.+)$/);
   if (!m) return;
   const action = m[1];
-  const requestId = m[2];
+  const requestId = resolveCallbackValue(`perm:${action}:`, m[2]);
   const info = deps.pendingPermissions.get(requestId);
   if (!info) {
     await deps.tg.answerCallbackQuery(cq.id, "Permiso desconocido").catch((err) => console.warn("[callbacks]", err?.message ?? err));
@@ -319,7 +320,7 @@ async function handleModel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
   const variantIds = variants.map((v) => (typeof v === "string" ? v : v.id ?? ""));
   const defaultVariant = variantIds[0] ?? "";
   for (const v of variantIds) {
-    keyboard.push([{ text: v === defaultVariant ? `${v} (default)` : v, callback_data: `variant:${v}` }]);
+    keyboard.push([{ text: v === defaultVariant ? `${v} (default)` : v, callback_data: fitCallbackValue("variant:", v) }]);
   }
   keyboard.push([{ text: "Predeterminado", callback_data: "variant:default" }]);
   keyboard.push([{ text: "❌ Cancel", callback_data: "modelcancel" }]);
@@ -341,7 +342,7 @@ async function handleModel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
 async function handleAgent(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   const m = data.match(/^agent:(.+)$/);
   if (!m) return;
-  const name = m[1];
+  const name = resolveCallbackValue("agent:", m[1]);
   const s = await deps.sessions.restoreActiveSession(chatId, threadId);
   if (!s) {
     await deps.tg.answerCallbackQuery(cq.id, "No hay sesión activa").catch((err) => console.warn("[callbacks]", err?.message ?? err));
@@ -365,7 +366,7 @@ async function handleAgent(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
 async function handleVariant(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   const m = data.match(/^variant:(.+)$/);
   if (!m) return;
-  const variantId = m[1];
+  const variantId = resolveCallbackValue("variant:", m[1]);
   const userId = cq.from?.id;
   const panel = messageId !== undefined ? deps.panels.modelPanels.get(messageId) : undefined;
   const scope = panel?.scope ?? deps.panels.userScope(chatId, threadId, userId);
@@ -782,7 +783,7 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
     const repos = listRepoDirectories(deps.config);
     if (repos.length) {
       await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      const keyboard: InlineKeyboard = repos.map((name) => [{ text: name, callback_data: `repo:${name}` }]);
+      const keyboard: InlineKeyboard = repos.map((name) => [{ text: name, callback_data: fitCallbackValue("repo:", name) }]);
       keyboard.push([{ text: "🏠 Panel", callback_data: "panel:home" }]);
       const html = "Elige el repositorio para la nueva sesión:";
       if (messageId !== undefined) {
@@ -1520,10 +1521,11 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   const mcpData = cq.data ?? "";
   if (mcpData.startsWith("mcp:")) {
     const s = getActiveSession(chatId, threadId);
-    const directory = s?.directory ?? deps.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const fallbackDirectory = s?.directory ?? deps.config.OPENCODE_DIRECTORY ?? process.cwd();
+    const directory = mcp.renderedMcpDirectory(chatId, threadId, fallbackDirectory);
     const parts = mcpData.split(":");
     const action = parts[1];
-    const name = parts.slice(2).join(":");
+    const name = resolveCallbackValue(`mcp:${action}:`, parts.slice(2).join(":"));
     try {
       if (action === "connect" && name) {
         await deps.oc.client.mcp.connect({ server: name, location: { directory } } as unknown as Parameters<typeof deps.oc.client.mcp.connect>[0]);
@@ -1549,7 +1551,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
         await deps.tg.answerCallbackQuery(cq.id, "Acción MCP desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
         return;
       }
-      const { text, keyboard } = await mcp.renderMcpList(deps.oc, directory);
+      const { text, keyboard } = await mcp.renderMcpList(deps.oc, directory, mcp.mcpRouteKey(chatId, threadId));
       if (messageId !== undefined) {
         await deps.tg.editRichMessage(chatId, messageId, text, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
       } else {
@@ -1595,7 +1597,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
     const repos = listRepoDirectories(deps.config);
     if (repos.length) {
       await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      const keyboard: InlineKeyboard = repos.map((name) => [{ text: name, callback_data: `repo:${name}` }]);
+      const keyboard: InlineKeyboard = repos.map((name) => [{ text: name, callback_data: fitCallbackValue("repo:", name) }]);
       const html = "Elige el repositorio para la nueva sesión:";
       if (messageId !== undefined) {
         await tg.editRichMessage(chatId, messageId, html, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } }).catch((err) => console.warn("[callbacks] repo picker edit failed", err?.message ?? err));
@@ -1620,7 +1622,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
 
   const repoMatch = cbData.match(/^(?:repo|newrepo|repos|new:repo|repo:new):(.+)$/);
   if (repoMatch) {
-    const repoName = repoMatch[1].trim();
+    const repoName = resolveCallbackValue("repo:", repoMatch[1].trim());
     await tg.answerCallbackQuery(cq.id, "Creando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     const directory = resolveRepoDirectory(deps.config, repoName) ?? repoName;
     try {
@@ -1710,7 +1712,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
 
   const skillMatch = cbData.match(/^skill:(.+)$/);
   if (skillMatch) {
-    const id = skillMatch[1];
+    const id = resolveCallbackValue("skill:", skillMatch[1]);
     const s = getActiveSession(chatId, threadId);
     if (!s) {
       await tg.answerCallbackQuery(cq.id, "No hay sesión activa").catch((err) => console.warn("[callbacks]", err?.message ?? err));
