@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createPanels } from "../src/panels.js";
+import { settingsKeyboard, DEFAULT_SETTINGS } from "../src/settings.js";
+import { renderStatsPanel } from "../src/stats.js";
 import { SessionStore } from "../src/store.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -127,5 +129,27 @@ describe("panels", () => {
       .map((b: any) => b.callback_data)
       .filter((d: string) => typeof d === "string" && d.startsWith("use:"));
     expect(ids).toEqual(["use:ses_topic", "use:ses_other"]);
+  });
+});
+
+describe("callback payloads", () => {
+  test("panel, settings and stats buttons fit Telegram's 64-byte limit", async () => {
+    const { panels } = makeDeps();
+    const stats = renderStatsPanel(
+      { totals: { turns: 0 }, models: [], providers: [], days: [], recent: [], generatedAt: 0 } as any,
+      { period: "30d", scope: "all", isAdmin: true },
+    );
+    const keyboards = [
+      (await panels.renderPanel(123)).keyboard,
+      settingsKeyboard(DEFAULT_SETTINGS),
+      stats.keyboard,
+    ];
+    for (const keyboard of keyboards) {
+      for (const row of keyboard) {
+        for (const button of row) {
+          expect(Buffer.byteLength(button.callback_data, "utf8")).toBeLessThanOrEqual(64);
+        }
+      }
+    }
   });
 });

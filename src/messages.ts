@@ -14,10 +14,9 @@ import { handleCommand, KNOWN_COMMANDS } from "./commands.js";
 import { clampText, esc, normalizeCommandText, parseSlashCommand, sessionHeader, shortSessionId, threadOpts } from "./util.js";
 import { transcribeFileStreaming, isTranscriptionEnabled } from "./transcribe.js";
 import type { ChatSession } from "./types.js";
-import { cancelAutoRetry, notePromptSent } from "./autoretry.js";
-import { clearRetryNotice, noteTelegramPrompt } from "./events.js";
-import { STATUS_EDIT_INTERVAL_MS } from "./constants.js";
 import { dtrace } from "./debuglog.js";
+import { consumePermissionReason } from "./permission-reason.js";
+import { startPrompt } from "./prompt.js";
 
 /**
  * Result of downloading a Telegram message's attachments.
@@ -395,95 +394,6 @@ async function resolveSessionForMessage(
 }
 
 /**
- * Mark the session busy, start the status card and dispatch the prompt.
- * Errors are reported in the same tab without rejecting the caller.
- */
-/** Report a prompt/turn error with a model-switch button when it looks like a limit. */
-async function reportPromptError(
-  deps: BotDeps,
-  chatId: number,
-  s: ChatSession,
-  text: string,
-  send: SendFn,
-): Promise<void> {
-  const errMsg = String(text);
-  const isLimit = /limit|usage|quota|provider|subscribe|free/i.test(errMsg);
-  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [[
-    { text: "🧠 Cambiar modelo", callback_data: `panel:ms:${s.sessionId}` },
-    { text: "📂 Sesiones", callback_data: "panel:sessions" },
-  ]];
-  const opts = isLimit
-    ? { ...deps.store.threadOptsFor(s), reply_markup: { inline_keyboard: keyboard } }
-    : deps.store.threadOptsFor(s);
-  const sent = await send(`${sessionHeader(s)}❌ ${esc(errMsg)}`, opts) as { message_id?: number } | undefined;
-  if (sent?.message_id) deps.store.rememberMessageSession(chatId, sent.message_id, s.sessionId);
-}
-
-async function startPrompt(
-  deps: BotDeps,
-  chatId: number,
-  replyThread: number | undefined,
-  s: ChatSession,
-  text: string,
-  send: SendFn,
-  files?: Array<{ uri: string; name: string }>,
-): Promise<void> {
-  const { oc, store, status } = deps;
-  const { startStatus, updateStatus, finishStatus } = status;
-  try {
-    // Do NOT cancel an in-progress turn here: OpenCode serialises prompts per
-    // session and emits one text.ended per prompt. Cancelling made each new
-    // prompt discard the previous turn's answer (the user saw "no response").
-    s.targetChatId = chatId;
-    s.targetThreadId = replyThread;
-    s.lastFinalMessageId = undefined;
-    s.lastFinalSentAt = undefined;
-    s.lastFinalDeliveredPromptStart = undefined;
-    s.lastFinalSeparatedPromptStart = undefined;
-    s.textEndedHandled = undefined;
-    s.sentArtifacts = new Set();
-    store.rememberSessionChat(s.sessionId, chatId);
-    store.rememberActiveRoute(chatId, replyThread, s.sessionId);
-    store.rememberLastInteracted(chatId, replyThread, s.sessionId);
-    // Events for this turn must be delivered here, even if the session is
-    // also reachable from another chat/topic.
-    deps.store.rememberDelivery(s.sessionId, chatId, replyThread);
-    s.promptStartTime = Date.now();
-    store.rememberLastChat(s.sessionId, chatId);
-    store.rememberLastPrompt(s.sessionId, text);
-    deps.sessionTrace?.("prompt.dispatch", { sessionId: s.sessionId, chatId, replyThread, len: text.length });
-    notePromptSent(s.sessionId, text);
-    // A manual prompt supersedes any pending auto-retry: cancel it and drop its
-    // notice message so the new turn does not race with a stale retry (which
-    // used to duplicate the previous turn and interleave the rate-limit warning).
-    cancelAutoRetry(s.sessionId);
-    clearRetryNotice(s.sessionId);
-    // Mark this prompt as ours so its inbox.enqueued echo is not shown as TUI.
-    noteTelegramPrompt(s.sessionId, text);
-    await startStatus(chatId, s);
-    if (s.statusMessageId) store.rememberMessageSession(chatId, s.statusMessageId, s.sessionId);
-    s.statusTimer = setInterval(() => {
-      updateStatus(chatId, s).catch((err) => logger.warn("messages", "status update failed", String(err)));
-    }, STATUS_EDIT_INTERVAL_MS);
-    void oc.prompt(s.sessionId, text, files).catch(async (err) => {
-      if (s.statusTimer) {
-        clearInterval(s.statusTimer);
-        s.statusTimer = undefined;
-      }
-      await finishStatus(chatId, s).catch((err) => logger.warn("messages", "finishStatus failed", String(err)));
-      await reportPromptError(deps, chatId, s, String(err), send);
-    });
-  } catch (err) {
-    if (s.statusTimer) {
-      clearInterval(s.statusTimer);
-      s.statusTimer = undefined;
-    }
-    await finishStatus(chatId, s).catch((err) => logger.warn("messages", "finishStatus failed", String(err)));
-    await reportPromptError(deps, chatId, s, String(err), send);
-  }
-}
-
-/**
  * A text/media message from Telegram: gate it, download attachments, handle
  * commands, or forward it to the session bound to this tab as a prompt.
  */
@@ -506,6 +416,8 @@ function isRateLimited(userId: number, limit: number): boolean {
   userMessageTimes.set(userId, recent);
   return false;
 }
+
+export { startPrompt } from "./prompt.js";
 
 export async function handleMessage(deps: BotDeps, msg: TelegramMessage): Promise<void> {
   const { config, tg, oc, store, me } = deps;
@@ -661,30 +573,30 @@ export async function handleMessage(deps: BotDeps, msg: TelegramMessage): Promis
   deps.sessionTrace?.("message.audit", { chatId, threadId: replyThread, userId, telegramMsgId: msg.message_id });
   dtrace("msg", "accepted", { telegramMsgId: msg.message_id, chatId, threadId: replyThread });
 
-  // If we are awaiting a rejection reason, handle it.
+  // If we are awaiting a rejection reason, handle it. Only the user who opened
+  // the reject-with-reason capture can answer. Slash commands are never used as
+  // a reason; `/cancel`, `/status`, `/commands`, etc. are dispatched normally.
   const reasonKey = routeKey(chatId, replyThread);
   if (msg.text && deps.awaitingReason.has(reasonKey)) {
-    deps.sessionTrace?.("message.consumed", { reason: "awaitingReason", chatId, threadId: replyThread });
+    const raw = msg.text.trim();
     const requestId = deps.awaitingReason.get(reasonKey)!;
-    deps.awaitingReason.delete(reasonKey);
     const info = deps.pendingPermissions.get(requestId);
-    if (info && !info.decided) {
-      info.decided = true;
-      const reason = msg.text;
-      try {
-        await oc.replyPermission(info.sessionId, requestId, "reject");
-      } catch (err) {
-        await send(`❌ ${esc(String(err))}`);
+    if (!raw.startsWith("/")) {
+      // Another user in the group cannot consume the requester's pending
+      // reason; leave the capture for its owner.
+      if (info?.requestedBy !== undefined && info.requestedBy !== userId) return;
+      if (raw) {
+        deps.sessionTrace?.("message.consumed", { reason: "awaitingReason", chatId, threadId: replyThread });
+        try {
+          await consumePermissionReason(deps, chatId, replyThread, userId, raw);
+        } catch (err) {
+          await send(`❌ ${esc(String(err))}`);
+        }
+        return;
       }
-      if (info.messageId) {
-        await tg
-          .editRichMessage(info.chatId, info.messageId, `<b>Permission rejected</b>\n<i>${esc(info.label)}</i>\n<code>${esc(info.resource)}</code>\nReason: ${esc(reason)}`)
-          .catch(() => {});
-      }
-      deps.pendingPermissions.delete(requestId);
-      await send(`Rejected with reason: ${esc(reason)}`);
     }
-    return;
+    // `/cancel`, `/status`, ... reach command dispatch below because slash
+    // commands are never consumed as rejection reasons.
   }
 
   // If we are awaiting a user id for permission add, capture it. The capture

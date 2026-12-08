@@ -102,6 +102,91 @@ function harness(activeSession: { directory: string } | undefined = undefined) {
   return { deps, calls, sends, documents, send };
 }
 
+describe("/retry prompt bookkeeping", () => {
+  test("/retry uses the canonical prompt funnel (delivery, dedupe reset, pending flag)", async () => {
+    const { SessionStore } = await import("../src/store.js");
+    const { notePromptSent, dispatchRetry, isAutoRetryScheduled, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    const { hasPendingUserPrompt } = await import("../src/events.js");
+    const store = new SessionStore(join(root, "retry-data"));
+    const sid = "ses_retry_cmd";
+    const s = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: true, lastFinalMessageId: "msg_old" } as any;
+    store.sessionsById.set(sid, s);
+    store.rememberLastPrompt(sid, "repite esto");
+    const prompts: unknown[] = [];
+    const deps = {
+      config: {},
+      tg: {},
+      oc: { prompt: async (...args: unknown[]) => { prompts.push(args); } },
+      store,
+      sessions: { resolveSessionForRetry: async () => s, activateSession: async () => s },
+      status: { startStatus: async () => {}, updateStatus: async () => {}, finishStatus: async () => {} },
+      panels: {},
+      files: {},
+      settings: { get: () => ({}) },
+    } as unknown as BotDeps;
+    const sent: string[] = [];
+    const send: SendFn = async (html: string) => { sent.push(html); };
+    notePromptSent(sid, "old");
+    dispatchRetry(sid, 60_000, async () => {});
+    expect(isAutoRetryScheduled(sid)).toBe(true);
+
+    const handled = await handleCommand(deps, 123, 7, "/retry", send, 1);
+
+    expect(handled).toBe(true);
+    expect(prompts).toEqual([[sid, "repite esto", undefined]]);
+    expect(isAutoRetryScheduled(sid)).toBe(false);
+    expect(store.deliveryBySession.get(sid)).toEqual({ chatId: 123, threadId: 7 });
+    expect(store.lastPromptBySession.get(sid)).toBe("repite esto");
+    expect(s.lastFinalMessageId).toBeUndefined();
+    expect(hasPendingUserPrompt(sid)).toBe(true);
+    expect(sent.some((html) => html.includes("Retrying last prompt"))).toBe(true);
+    resetAutoRetryForTests();
+  });
+});
+
+describe("/agents and /skills buttons", () => {
+  test("agent buttons fall back to the name when OpenCode omits the id", async () => {
+    const { deps } = harness({ sessionId: "ses_a", directory: base } as any);
+    (deps.oc as any).listAgents = async () => [
+      { name: "build", description: "builder" },
+      { id: "plan", name: "plan" },
+      { description: "no id or name" },
+    ];
+    const { cmd_agents } = await import("../src/commands/misc.js");
+    const sent: Array<{ opts?: { reply_markup?: { inline_keyboard: any[][] } } }> = [];
+
+    await cmd_agents(deps, 123, 7, "/agents", (async (_html: string, opts?: unknown) => {
+      sent.push({ opts: opts as never });
+    }) as SendFn);
+
+    const data = sent[0].opts?.reply_markup?.inline_keyboard
+      .flat()
+      .map((b: any) => b.callback_data)
+      .filter((d: string) => d.startsWith("agent:"));
+    expect(data).toEqual(["agent:build", "agent:plan"]);
+  });
+
+  test("skill buttons fall back to the name when OpenCode omits the id", async () => {
+    const { deps } = harness({ sessionId: "ses_a", directory: base } as any);
+    (deps.oc as any).listSkills = async () => [
+      { name: "pdf", description: "pdf tools" },
+      { id: "zig-0.14", name: "zig" },
+    ];
+    const { cmd_skills } = await import("../src/commands/misc.js");
+    const sent: Array<{ opts?: { reply_markup?: { inline_keyboard: any[][] } } }> = [];
+
+    await cmd_skills(deps, 123, 7, "/skills", (async (_html: string, opts?: unknown) => {
+      sent.push({ opts: opts as never });
+    }) as SendFn);
+
+    const data = sent[0].opts?.reply_markup?.inline_keyboard
+      .flat()
+      .map((b: any) => b.callback_data)
+      .filter((d: string) => d.startsWith("skill:"));
+    expect(data).toEqual(["skill:pdf", "skill:zig-0.14"]);
+  });
+});
+
 describe("handleCommand routing", () => {
   test("/new in a group does not offer to replace the previous session", async () => {
     const { deps } = harness({ sessionId: "ses_prev", directory: base } as any);

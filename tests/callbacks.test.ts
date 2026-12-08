@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { handleCallback } from "../src/callbacks.js";
+import { handleCallback, CALLBACK_DISPATCH, PREFIXES } from "../src/callbacks.js";
 import { SessionStore } from "../src/store.js";
 import { rememberActivityReadPath } from "../src/transcriptmanager.js";
 
@@ -47,6 +47,63 @@ function makeDeps() {
   return deps;
 }
 
+describe("stats callbacks", () => {
+  test("changing the period preserves the all-chats scope", async () => {
+    const deps = makeDeps();
+    let edited = "";
+    deps.tg.editRichMessage = async (_c: number, _m: number, html: string) => { edited = html; return { message_id: 1 }; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "stats:period:30d:all" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(edited).toContain("todos los chats");
+    expect(edited).toContain("30 días");
+  });
+});
+
+describe("delete sessions callbacks", () => {
+  test("pagination keeps the group filter", async () => {
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showDeleteSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: -100 }, message_id: 5, message_thread_id: 3 }, data: "delsessions:page:1:g" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls).toEqual([[-100, 1, 5, 3, -100]]);
+  });
+});
+
+describe("settings callback", () => {
+  test("a route operator gets an explicit admin-only message instead of dead controls", async () => {
+    const deps = makeDeps();
+    deps.permissions = {
+      isAdmin: () => false,
+      canPrompt: () => true,
+      isReadOnly: () => false,
+      claimPendingUser: () => {},
+      rememberUser: () => {},
+    };
+    const sent: string[] = [];
+    let edited = 0;
+    deps.tg.sendRichMessage = async (_c: number, html: string) => { sent.push(html); return { message_id: 1 }; };
+    deps.tg.editRichMessage = async () => { edited++; return { message_id: 1 }; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "panel:settings" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(edited).toBe(0);
+    expect(sent.some((html) => html.includes("Solo un admin"))).toBe(true);
+  });
+});
+
+describe("callback protocol", () => {
+  test("every dispatch prefix is declared once and sorted for longest match", () => {
+    expect([...PREFIXES].sort()).toEqual(Object.keys(CALLBACK_DISPATCH).sort());
+    expect(PREFIXES).toEqual([...PREFIXES].sort((a, b) => b.length - a.length));
+  });
+});
+
 describe("target picker", () => {
   test("selecting a session keeps it for the next prompt", async () => {
     const deps = makeDeps();
@@ -63,6 +120,20 @@ describe("target picker", () => {
 });
 
 describe("edits toggle", () => {
+  test("an unrelated setting does not collapse the user's activity details", async () => {
+    const deps = makeDeps();
+    const s = { sessionId: "ses_activity", statusFinished: true, activityExpanded: true } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.store.rememberActiveRoute(123, undefined, s.sessionId);
+    deps.settings.set = () => ({ showThinking: false, showShell: false, showTools: false, thinkingExpanded: false, toolsExpanded: false });
+    deps.status.publishCard = async () => {};
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "set:showResourceUsage:true" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(s.activityExpanded).toBe(true);
+  });
+
   test("block:edits flips the inline section and refreshes the card", async () => {
     const deps = makeDeps();
     const s = { sessionId: "ses_edits", statusFinished: true } as any;
@@ -77,6 +148,34 @@ describe("edits toggle", () => {
 });
 
 describe("use: session picker", () => {
+  test("the prompt queued behind the picker uses the canonical prompt funnel", async () => {
+    const deps = makeDeps();
+    const { notePromptSent, dispatchRetry, isAutoRetryScheduled, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    const chatId = 123;
+    const threadId = 7;
+    const sid = "ses_pending_prompt";
+    const s = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false, lastFinalMessageId: "msg_old" } as any;
+    deps.store.sessionsById.set(sid, s);
+    deps.sessions.activateSession = async () => s;
+    deps.sessions.syncTopicTitle = async () => {};
+    deps.pendingGroupPrompts = new Map([[deps.store.routeKey(chatId, threadId), { text: "prompt en espera", at: Date.now() }]]);
+    const prompts: unknown[] = [];
+    deps.oc.prompt = async (...args: unknown[]) => { prompts.push(args); };
+    notePromptSent(sid, "old");
+    dispatchRetry(sid, 60_000, async () => {});
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: chatId }, message_id: 5, message_thread_id: threadId }, data: `use:${sid}` } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(prompts).toEqual([[sid, "prompt en espera", undefined]]);
+    expect(deps.pendingGroupPrompts.size).toBe(0);
+    expect(deps.store.deliveryBySession.get(sid)).toEqual({ chatId, threadId });
+    expect(deps.store.lastPromptBySession.get(sid)).toBe("prompt en espera");
+    expect(s.lastFinalMessageId).toBeUndefined();
+    expect(isAutoRetryScheduled(sid)).toBe(false);
+    resetAutoRetryForTests();
+  });
+
   test("does not publish a second empty card after connecting", async () => {
     const deps = makeDeps();
     let published = 0;
@@ -235,6 +334,26 @@ describe("handleCallback", () => {
     await handleCallback(deps, cq);
     expect(s.stopped).toBe(true);
     expect(finished).toBe(1);
+  });
+
+  test("panel:stop targets the session attached to this card, not the active tab", async () => {
+    const deps = makeDeps();
+    const active = { sessionId: "ses_active_stop", stopped: false } as any;
+    const card = { sessionId: "ses_card_stop", stopped: false, transcriptMessageId: 77, statusMessageId: 77 } as any;
+    deps.store.sessionsById.set(active.sessionId, active);
+    deps.store.sessionsById.set(card.sessionId, card);
+    deps.store.rememberActiveRoute(123, undefined, active.sessionId);
+    deps.store.rememberMessageSession(123, 77, card.sessionId);
+    const interrupted: string[] = [];
+    deps.oc.interrupt = async (sessionId: string) => { interrupted.push(sessionId); };
+    deps.status.finishStatus = async () => {};
+    const cq = { id: "10", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 77 }, data: "panel:stop" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(interrupted).toEqual(["ses_card_stop"]);
+    expect(card.stopped).toBe(true);
+    expect(active.stopped).toBe(false);
   });
 
   test("expired edit snapshots answer with a clear alert", async () => {
@@ -466,5 +585,92 @@ describe("handleCallback", () => {
     await handleCallback(deps, cq);
     expect(answers[0]).toContain("Solo admin");
     expect(edits).toBe(0);
+  });
+
+  test("agent switching restores but never creates a session", async () => {
+    const deps = makeDeps();
+    let restored = 0;
+    let ensureCreated = 0;
+    let switched = 0;
+    deps.sessions.restoreActiveSession = async () => { restored++; return undefined; };
+    deps.sessions.ensureActiveSession = async () => { ensureCreated++; return undefined; };
+    deps.oc.switchAgent = async () => { switched++; };
+    const cq = { id: "a1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "agent:build" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(restored).toBe(1);
+    expect(ensureCreated).toBe(0);
+    expect(switched).toBe(0);
+  });
+
+  test("retry uses canonical startPrompt retry reset", async () => {
+    const deps = makeDeps();
+    const chatId = 123;
+    const sid = "ses_retry";
+    const s = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: true } as any;
+    deps.store.sessionsById.set(sid, s);
+    deps.store.rememberLastPrompt(sid, "repite esto");
+    deps.sessions.resolveSessionForRetry = async () => s;
+    const prompts: unknown[] = [];
+    deps.oc.prompt = async (...args: unknown[]) => { prompts.push(args); };
+    const { notePromptSent, dispatchRetry, isAutoRetryScheduled, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    resetAutoRetryForTests();
+    notePromptSent(sid, "old");
+    dispatchRetry(sid, 60_000, async () => {});
+    expect(isAutoRetryScheduled(sid)).toBe(true);
+    const cq = { id: "retry1", from: { id: 1 }, message: { chat: { id: chatId }, message_id: 50, message_thread_id: 7 }, data: `retry:${sid}` } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(prompts).toEqual([[sid, "repite esto", undefined]]);
+    expect(isAutoRetryScheduled(sid)).toBe(false);
+    expect(deps.store.lastPromptBySession.get(sid)).toBe("repite esto");
+    const { hasPendingUserPrompt } = await import("../src/events.js");
+    expect(hasPendingUserPrompt(sid)).toBe(true);
+    resetAutoRetryForTests();
+  });
+
+  test("custom reply buttons use canonical startPrompt bookkeeping", async () => {
+    const deps = makeDeps();
+    const chatId = 123;
+    const sid = "ses_button";
+    const s = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    deps.store.sessionsById.set(sid, s);
+    deps.store.rememberActiveRoute(chatId, 7, sid);
+    deps.store.setCustomButtons(chatId, [{ label: "Tests", text: "Run tests" }]);
+    const prompts: unknown[] = [];
+    deps.oc.prompt = async (...args: unknown[]) => { prompts.push(args); };
+    const cq = { id: "btn1", from: { id: 1 }, message: { chat: { id: chatId }, message_id: 50, message_thread_id: 7 }, data: "btn:0" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(prompts).toEqual([[sid, "Run tests", undefined]]);
+    expect(deps.store.lastPromptBySession.get(sid)).toBe("Run tests");
+    expect(deps.store.deliveryBySession.get(sid)).toEqual({ chatId, threadId: 7 });
+    expect(deps.store.lastChatBySession.get(sid)).toBe(chatId);
+    expect(deps.store.chatBySession.get(sid)).toBe(chatId);
+    expect(s.targetChatId).toBe(chatId);
+    expect(s.targetThreadId).toBe(7);
+    expect(s.promptStartTime).toBeGreaterThan(0);
+    expect(s.stopped).toBe(false);
+  });
+
+  test("panel:bg targets the session attached to this card", async () => {
+    const deps = makeDeps();
+    const chatId = 123;
+    const active = { sessionId: "ses_active", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    const cardSession = { sessionId: "ses_card", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    deps.store.sessionsById.set(active.sessionId, active);
+    deps.store.sessionsById.set(cardSession.sessionId, cardSession);
+    deps.store.rememberActiveRoute(chatId, 7, active.sessionId);
+    deps.store.messageToSession.set(`${chatId}:50`, cardSession.sessionId);
+    const backgrounded: string[] = [];
+    deps.oc.background = async (sessionId: string) => { backgrounded.push(sessionId); };
+    const cq = { id: "bg1", from: { id: 1 }, message: { chat: { id: chatId }, message_id: 50, message_thread_id: 7 }, data: "panel:bg" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(backgrounded).toEqual([cardSession.sessionId]);
   });
 });

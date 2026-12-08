@@ -1,10 +1,15 @@
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { BotDeps } from "./context.js";
-import { processUpdate } from "./updates.js";
+import { dispatchPolledUpdate } from "./updates.js";
 import type { TelegramUpdate } from "./telegram.js";
 
-export type WebhookServer = { url: string; stop: () => void };
+export type WebhookServer = {
+  url: string;
+  stop: () => void;
+  /** Actual bound port (useful when WEBHOOK_PORT is 0 in tests). */
+  port: () => number;
+};
 
 export function createWebhookServer(deps: BotDeps): WebhookServer {
   const { config, metrics } = deps;
@@ -70,7 +75,9 @@ export function createWebhookServer(deps: BotDeps): WebhookServer {
           metrics?.inc("webhook_updates");
           response.statusCode = 200;
           response.end("OK");
-          await processUpdate(deps, update);
+          // Use the same dispatcher as long polling: per-chat serialization and
+          // in-flight tracking (so shutdown drains webhook work too).
+          dispatchPolledUpdate(deps, update);
         } catch (err) {
           console.error("[webhook]", err);
           metrics?.recordError(String(err));
@@ -93,5 +100,9 @@ export function createWebhookServer(deps: BotDeps): WebhookServer {
   return {
     url: `http://${host}:${port}`,
     stop: () => server.close(),
+    port: () => {
+      const address = server.address();
+      return typeof address === "object" && address ? address.port : 0;
+    },
   };
 }

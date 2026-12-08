@@ -196,9 +196,9 @@ Turn lifecycle (one card per turn):
    before the later reasoning/edit blocks. Depending on settings/length it may also be sent
    as separate rich-text message(s) split at markdown section boundaries
    (`splitBySections`: one part per heading, code fences kept intact) and is
-   available via **“Ver completo”**; topic title sync runs.
+   available via **“📄 Respuesta”**; topic title sync runs.
 
 The session card keyboard offers **◀ / N/M ⊞ / ▶** (the middle button opens a
 page picker grid that jumps to any page and closes itself), **⏭ Última**,
-**📄 Ver completo** and **📜 Historial** (exports the full transcript as an
+**📄 Respuesta** and **📜 Historial** (exports the full transcript as an
 HTML document, including blocks trimmed from the card).

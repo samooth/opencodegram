@@ -1,14 +1,24 @@
 import { t } from "../i18n.js";
 type Named = { name?: string; id?: string; description?: string };
+
+/**
+ * OpenCode returns agents/skills whose stable handle may live in `id` or only
+ * in `name` (older servers). The callback handler needs a non-empty handle;
+ * anything without one cannot be selected and gets no button.
+ */
+function namedHandle(item: Named): string {
+  return String(item.id ?? item.name ?? "").trim();
+}
 import type { BotDeps, SendFn } from "../context.js";
 import type { ThreadRole } from "../permissions.js";
 import { renderSettingsPanel, settingsKeyboard } from "../settings.js";
 import { esc, truncate } from "../util.js";
 import { renderTodos } from "../todos.js";
-import { notePromptSent } from "../autoretry.js";
 import { ctx, isRouteAdmin } from "./shared.js";
 import { RESOURCE_WIDGET_HTML } from "../widgets.js";
 import { issueWebCode } from "../webauth.js";
+import { rejectPermissionWithReason } from "../permission-reason.js";
+import { startPrompt } from "../prompt.js";
 
 export async function cmd_start(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -132,7 +142,10 @@ export async function cmd_agents(deps: BotDeps, chatId: number, threadId: number
     }
     const rows = (agents as Named[]).map((a) => `<tr><td><b>${esc(a.name ?? a.id ?? "")}</b></td><td>${esc(truncate(a.description ?? "", 90))}</td></tr>`).join("");
     const table = `<table><tr><th>Agent</th><th>Description</th></tr>${rows}</table>`;
-    const keyboard = (agents as Named[]).map((a) => [{ text: a.name ?? a.id ?? "", callback_data: `agent:${a.id ?? ""}` }]);
+    const keyboard = (agents as Named[])
+      .map((a) => ({ id: namedHandle(a), label: a.name ?? a.id ?? "" }))
+      .filter((a) => a.id !== "")
+      .map((a) => [{ text: a.label, callback_data: `agent:${a.id}` }]);
     keyboard.push([{ text: t("panel"), callback_data: "panel:home" }]);
     await send(`<b>Agents</b>\n\n${table}`, { reply_markup: { inline_keyboard: keyboard } });
     return true;
@@ -153,7 +166,10 @@ export async function cmd_skills(deps: BotDeps, chatId: number, threadId: number
     const rows = (skills as Named[]).map((k) => `<tr><td><b>${esc(k.name ?? k.id ?? "")}</b></td><td>${esc(truncate(k.description ?? "", 90))}</td></tr>`).join("");
     const table = `<table><tr><th>Skill</th><th>Description</th></tr>${rows}</table>`;
     const json = JSON.stringify((skills as Named[]).map((k) => ({ id: k.id ?? k.name ?? "", name: k.name ?? k.id ?? "" })), null, 2);
-    const keyboard = (skills as Named[]).map((k) => [{ text: k.name ?? k.id ?? "", callback_data: `skill:${k.id ?? ""}` }]);
+    const keyboard = (skills as Named[])
+      .map((k) => ({ id: namedHandle(k), label: k.name ?? k.id ?? "" }))
+      .filter((k) => k.id !== "")
+      .map((k) => [{ text: k.label, callback_data: `skill:${k.id}` }]);
     keyboard.push([{ text: t("panel"), callback_data: "panel:home" }]);
     await send(`<b>Skills</b>\n\n${table}\n\n<pre>${esc(json)}</pre>`, { reply_markup: { inline_keyboard: keyboard } });
     return true;
@@ -208,28 +224,8 @@ export async function cmd_retry(deps: BotDeps, chatId: number, threadId: number 
       return true;
     }
     try {
-      s.targetChatId = chatId;
-      s.targetThreadId = threadId;
-      C.store.rememberSessionChat(s.sessionId, chatId);
-      C.store.rememberActiveRoute(chatId, threadId, s.sessionId);
-      s.promptStartTime = Date.now();
-      C.store.rememberLastChat(s.sessionId, chatId);
-      C.store.rememberLastPrompt(s.sessionId, prompt);
-      notePromptSent(s.sessionId, prompt);
       await send("🔁 Retrying last prompt…");
-      await deps.status.startStatus(chatId, s);
-      if (s.statusMessageId) C.store.rememberMessageSession(chatId, s.statusMessageId, s.sessionId);
-      s.statusTimer = setInterval(() => {
-        deps.status.updateStatus(chatId, s).catch(() => {});
-      }, 5000);
-      void C.oc.prompt(s.sessionId, prompt).catch(async (err) => {
-        if (s.statusTimer) {
-          clearInterval(s.statusTimer);
-          s.statusTimer = undefined;
-        }
-        await deps.status.finishStatus(chatId, s).catch(() => {});
-        await send(`❌ ${esc(String(err))}`, C.store.threadOptsFor(s));
-      });
+      await startPrompt(deps, chatId, threadId, s, prompt, send);
     } catch (err) {
       if (s.statusTimer) {
         clearInterval(s.statusTimer);
@@ -298,14 +294,19 @@ export async function cmd_cancel(deps: BotDeps, chatId: number, threadId: number
     const reasonKey = C.store.routeKey(chatId, threadId);
     // Cancel any pending text capture for this route as well.
     deps.awaitingPermissionAdd?.delete(reasonKey);
-    // Cancel pending permission reason.
+    // Cancel pending permission reason + reject the underlying permission.
     if (deps.awaitingReason.has(reasonKey)) {
       const requestId = deps.awaitingReason.get(reasonKey)!;
-      deps.awaitingReason.delete(reasonKey);
       const info = deps.pendingPermissions.get(requestId);
-      if (info && !info.decided) {
-        info.decided = true;
-        deps.pendingPermissions.delete(requestId);
+      if (info?.requestedBy !== undefined && info.requestedBy !== userId) {
+        await send("Solo puede cancelarlo quien lo abrió.");
+        return true;
+      }
+      try {
+        await rejectPermissionWithReason(deps, requestId, undefined, userId);
+      } catch (err) {
+        await send(`❌ ${esc(String(err))}`);
+        return true;
       }
       await send("🚫 Cancelado.");
       return true;

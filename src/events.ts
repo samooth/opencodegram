@@ -373,6 +373,45 @@ const publishedTuiPrompts = new Set<string>();
 const telegramPrompts = new Map<string, { text: string; at: number }[]>();
 /** Real prompts typed in OpenCode's TUI (inbox.enqueued user items). */
 const tuiPrompts = new Map<string, { text: string; at: number }[]>();
+/**
+ * Common turn bookkeeping for every prompt entry point. Resets per-turn
+ * dedupe/stream state and records where the turn must be delivered.
+ *
+ * It deliberately does NOT touch auto-retry state: the auto-retry runner must
+ * preserve attempt counters, while manual prompts call `notePromptSent` and
+ * `cancelAutoRetry` on top of this.
+ */
+export function preparePromptTurn(
+  deps: Pick<EventsDeps, "store" | "sessionTrace">,
+  chatId: number,
+  replyThread: number | undefined,
+  s: ChatSession,
+  text: string,
+): void {
+  const { store } = deps;
+  s.targetChatId = chatId;
+  s.targetThreadId = replyThread;
+  s.lastFinalMessageId = undefined;
+  s.lastFinalSentAt = undefined;
+  s.lastFinalTelegramMessageId = undefined;
+  s.lastFinalDeliveredPromptStart = undefined;
+  s.lastFinalSeparatedPromptStart = undefined;
+  s.textEndedHandled = undefined;
+  s.sentArtifacts = new Set();
+  store.rememberSessionChat(s.sessionId, chatId);
+  store.rememberActiveRoute(chatId, replyThread, s.sessionId);
+  store.rememberLastInteracted(chatId, replyThread, s.sessionId);
+  // Events for this turn must be delivered here, even if the session is
+  // also reachable from another chat/topic.
+  store.rememberDelivery(s.sessionId, chatId, replyThread);
+  s.promptStartTime = Date.now();
+  store.rememberLastChat(s.sessionId, chatId);
+  store.rememberLastPrompt(s.sessionId, text);
+  deps.sessionTrace?.("prompt.dispatch", { sessionId: s.sessionId, chatId, replyThread, len: text.length });
+  // Mark this prompt as ours so its inbox.enqueued echo is not shown as TUI.
+  noteTelegramPrompt(s.sessionId, text);
+}
+
 /** Record a prompt the bot is about to send so its inbox echo is not shown as TUI. */
 export function noteTelegramPrompt(sessionId: string, text: string): void {
   const list = telegramPrompts.get(sessionId) ?? [];
@@ -661,14 +700,6 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
   const e = event as { type: string; data?: Record<string, unknown> };
   const sessionId = e.data?.sessionID as string | undefined;
   let endedText = String((e as { data?: Record<string, unknown> }).data?.text ?? "").trim();
-  if (sessionId) {
-    // Any terminal text event closes the turn: clear retry state even when the
-    // answer is empty, so stale prompts are never replayed.
-    noteTurnCompleted(sessionId);
-    if (endedText) {
-      await finishRetryNotice(deps, sessionId);
-    }
-  }
   const _s0 = sessionId ? findSessionById(sessionId) : undefined;
   const chatId = resolveChatId(sessionId);
   logger.breadcrumb("events", "text.ended.entry", { sessionId, hasSession: !!_s0, chatId });
@@ -718,10 +749,6 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
     // message. Dedupe by assistantMessageID (the API's authoritative identity),
     // NOT by prompt timestamp: a timestamp can repeat across events and caused
     // duplicated/lost answers (OpenCode API skill §5/§12).
-    if (msgId && s.lastFinalMessageId === msgId) {
-      logger.breadcrumb("events", "text.ended.duplicate", { sessionId, msgId, reason: "delivered-msgId" });
-      return;
-    }
   }
   if (!s) {
     // No in-memory session (e.g. session created from the TUI, or after a
@@ -751,6 +778,10 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
       }
     }
     if (fallbackText) {
+      if (sessionId) {
+        noteTurnCompleted(sessionId);
+        if (endedText) await finishRetryNotice(deps, sessionId);
+      }
       const sent = await tg.sendRichMessage(chatId, sessionHeader(null, sessionId) + markdownToHtml(fallbackText), threadOpts(resolveThreadId(sessionId as string))).catch((err) => { console.error("[send final]", err); return undefined; });
       if (sent?.message_id && sessionId) store.rememberMessageSession(chatId, sent.message_id, sessionId);
       logger.breadcrumb("events", "send.final.fallback", { sessionId, chatId, len: fallbackText.length });
@@ -760,6 +791,12 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
     return;
   }
   // permanent breadcrumb for future debug
+  if (sessionId) {
+    // Only terminal events that reached accepted processing clear retry state;
+    // duplicate, stale, no-user and no-op events must not erase a current retry.
+    noteTurnCompleted(sessionId);
+    if (endedText) await finishRetryNotice(deps, sessionId);
+  }
   logger.breadcrumb("events", "text.ended.process", { sessionId, statusMsg: s.statusMessageId, finished: s.statusFinished, stopped: s.stopped });
   if (s.typingTimer) {
     clearInterval(s.typingTimer);
@@ -1009,7 +1046,7 @@ const handlePermissionAsked: EventHandler = async (event, deps) => {
     },
   });
   if (sent?.message_id) store.rememberMessageSession(chatId, sent.message_id, sessionId);
-  pendingPermissions.set(requestId, { chatId, sessionId, messageId: sent.message_id, decided: false, label, resource });
+  pendingPermissions.set(requestId, { chatId, threadId, sessionId, messageId: sent.message_id, decided: false, label, resource, createdAt: Date.now() });
   // Auto-reject on timeout. Store the handle so decisions can cancel it.
   const timeoutHandle = setTimeout(async () => {
     const info = pendingPermissions.get(requestId);
@@ -1195,8 +1232,12 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
         // Reuse the SAME card message for the retry instead of creating a new
         // one: reset the turn state in place (no refloat) so there is only one
         // message per turn, and the blocks update instead of being duplicated.
+        const latestPrompt = store.lastPromptBySession.get(sid) ?? prompt;
         const retrySession = store.findSessionById(sid);
         if (retrySession && chatId !== undefined) {
+          // Same delivery/dedupe/prompt bookkeeping as manual prompts. The
+          // auto-retry state itself is preserved (attempts, timers).
+          preparePromptTurn(deps, chatId, resolveThreadId(sid), retrySession, latestPrompt);
           retrySession.stopped = false;
           retrySession.statusFinished = false;
           retrySession.buffer = "";
@@ -1217,12 +1258,6 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
           retrySession.turnFinishedAt = undefined;
           retrySession.lastTurnError = undefined;
           retrySession.transcriptPage = undefined;
-          retrySession.lastFinalMessageId = undefined;
-          retrySession.lastFinalTelegramMessageId = undefined;
-          retrySession.lastFinalDeliveredPromptStart = undefined;
-          retrySession.lastFinalSeparatedPromptStart = undefined;
-          retrySession.textEndedHandled = undefined;
-          retrySession.sentArtifacts = new Set();
           if (retrySession.transcriptMessageId) {
             retrySession.statusMessageId = retrySession.transcriptMessageId;
             store.rememberStatusMessage(retrySession.sessionId, chatId, retrySession.targetThreadId ?? retrySession.threadId, retrySession.transcriptMessageId);
@@ -1242,7 +1277,6 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
         }
         // Always use the latest prompt for this session, so a stale captured
         // prompt is never replayed even if state was not cleared in time.
-        const latestPrompt = store.lastPromptBySession.get(sid) ?? prompt;
         await oc.prompt(sid, latestPrompt);
       });
       const existingRetryMsg = retryMessageBySession.get(sid);
@@ -1667,41 +1701,56 @@ export async function handleEvent(event: { type: string; data?: unknown }, deps:
 
 const EVENT_HANDLER_SLOW_MS = 15_000;
 
-/**
- * Run a handler in order. A slow/stuck await must NOT be "timed out" by
- * advancing the chain: Promise.race never cancels the losing handler, so the
- * next event would run concurrently over the same session and corrupt state
- * (e.g. a text.ended still writing while a newer prompt started). Instead we
- * keep the chain strictly serial and only WARN when a handler is slow, so a
- * stalled final answer can still be delivered instead of being silently lost.
- */
-function handleEventGuarded(event: { type: string; data?: unknown }, deps: EventsDeps): Promise<void> {
+/** Run one event handler, warning (but never abandoning) when it is slow. */
+function runEventHandler(event: { type: string; data?: unknown }, deps: EventsDeps): Promise<void> {
   const type = (event as { type?: string }).type;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // Advance the chain even if a handler hangs (e.g. editRichMessage waiting on
-  // Telegram backoff). Turn guards (turnGeneration / lastFinalTurn /
-  // answeredPromptAt) prevent the late handler from corrupting newer turns.
-  return Promise.race([
-    handleEvent(event as { type: string; data?: Record<string, unknown> }, deps),
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, EVENT_HANDLER_SLOW_MS); }),
-  ]).then(() => {
-    if (timer) clearTimeout(timer);
-  }).catch((err) => {
-    console.error("[events] handler failed", type, err);
-    if (timer) clearTimeout(timer);
-  });
+  const timer = setTimeout(() => {
+    console.warn(`[events] handler slow (${type}); subsequent events for the same session stay queued`);
+  }, EVENT_HANDLER_SLOW_MS);
+  return handleEvent(event as { type: string; data?: Record<string, unknown> }, deps)
+    .catch((err) => {
+      console.error("[events] handler failed", type, err);
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+/**
+ * Build the event dispatcher used by the live stream.
+ *
+ * Handlers are serialized per session: two events of the same session can
+ * never mutate its card/transcript concurrently, while a slow session does not
+ * stall another one. There is no `Promise.race` timeout: racing would let the
+ * next event run while the previous handler was still writing (the old source
+ * of duplicated/lost answers). A genuinely stuck handler only queues its own
+ * session and is reported by `runEventHandler`.
+ */
+export function createEventDispatcher(deps: EventsDeps): (event: { type: string; data?: unknown }) => void {
+  const sessionQueues = new Map<string, Promise<void>>();
+  let globalChain: Promise<void> = Promise.resolve();
+  return (event) => {
+    const data = (event as { data?: Record<string, unknown> }).data;
+    const sessionId = (data?.sessionID ?? (data?.session as { id?: string } | undefined)?.id) as string | undefined;
+    if (!sessionId) {
+      globalChain = globalChain.then(() => runEventHandler(event, deps));
+      return;
+    }
+    const previous = sessionQueues.get(sessionId) ?? Promise.resolve();
+    const task = previous.then(() => runEventHandler(event, deps));
+    sessionQueues.set(sessionId, task);
+    void task.finally(() => {
+      if (sessionQueues.get(sessionId) === task) sessionQueues.delete(sessionId);
+    });
+  };
 }
 
 export function startEventLoop(deps: EventsDeps): void {
-  // Chain handlers globally so ordering is preserved, but never block the
-  // stream: each event is dispatched as soon as it arrives, with a timeout so
-  // a single stuck handler cannot stall every subsequent event.
-  let chain: Promise<void> = Promise.resolve();
+  // Per-session ordering without cross-session head-of-line blocking.
+  const dispatch = createEventDispatcher(deps);
   (async () => {
     while (true) {
       try {
         for await (const event of deps.oc.events()) {
-          chain = chain.then(() => handleEventGuarded(event, deps));
+          dispatch(event);
         }
       } catch (err) {
         console.error("[events] stream ended", err);

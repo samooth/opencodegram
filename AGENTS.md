@@ -95,7 +95,9 @@ Main modules:
 | `callbacks.ts` | Inline buttons, settings/profiles and permission decisions |
 | `commands.ts` | Re-export of `commands/*` handlers and `KNOWN_COMMANDS` |
 | `commands/*` | Handler modules (sessions, files, vcs, forms, mcp, misc, shared) |
-| `messages.ts` | Access control, media download, prompts, command dispatch |
+| `messages.ts` | Access control, media download, command dispatch (prompts go through `prompt.ts`) |
+| `prompt.ts` | Canonical manual-prompt funnel: turn reset, delivery target, dedupe reset, status card and auto-retry cancellation |
+| `permission-reason.ts` | Reject-with-reason capture: requester binding, timeout, `/cancel` and OpenCode `message` forwarding |
 | `updates.ts` | Polling loop, update dispatch, offset persistence |
 | `telegram.ts` | Telegram client (messages, rich text, documents, pin/unpin) |
 | `util.ts` | Escaping, clamping, thread options, retry time, command parsing |
@@ -166,7 +168,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (543 tests across 49 files):
+`bun test` covers (573 tests across 51 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to
@@ -177,6 +179,8 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 - `tests/filebrowser.test.ts` — listing, navigation, preview, search, expiry, documents.
 - `tests/ops.test.ts` — health/metrics endpoints, `/ready` failure and a busy ops
   port that must not crash the daemon.
+- `tests/webhook.test.ts` — webhook updates go through the serialized dispatcher
+  and are drained on shutdown.
 - `tests/commands.test.ts` — command dispatch, usage, safe `/file`.
 - `tests/util.test.ts` — `:15` retry timing, mention normalization, parsing.
 - `tests/autoretry.test.ts` — bounded auto-retry, stale-prompt guard.
@@ -208,7 +212,10 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 - `tests/syncview.test.ts` — session digest rendering for Conectar and `/sync`.
 - `tests/settings.test.ts` — per-chat settings, persistence and normalization.
 - `tests/botcommands.test.ts` — no duplicate bot commands in the Telegram menu.
-- `tests/permissions.test.ts` — per-thread ACLs, roles, read-only, @username resolution, pending grants for unseen @names and persistence.
+- `tests/permissions.test.ts` — per-thread ACLs, roles, read-only, @username resolution, pending grants for unseen @names (7-day TTL) and persistence.
+- `tests/permission-reason.test.ts` — reject-with-reason routing: requester-only capture,
+  slash-command exclusion, `/cancel`, timeout rejects permission, `message`
+  forwarding, pending preservation on OpenCode failure.
 - `tests/db.test.ts` — SQLite migration (JSON + legacy `permissions.db`), persistence, JSON mirror and stats.
 - `tests/transcript.test.ts` — pagination, limits/dedupe, rendering, recovery and refloat.
 - `tests/transcribe.test.ts` — voice transcription config and execution.
@@ -282,8 +289,9 @@ Telegram message with its log lines.
 - Reading them: `tail -f data/sessions.log` while sending a test prompt; the
   sequence of breadcrumbs shows exactly where a message was dropped.
 - For event-stream stalls, also check `text.ended.entry` / `send.final` in
-  `pm2 logs opencodegram`; the event loop now has a 15 s per-handler timeout so a
-  single stuck handler cannot freeze delivery.
+  `pm2 logs opencodegram`; handlers are serialized per session (a stuck session
+  only queues its own events) and a slow handler logs a warning after 15 s
+  instead of being raced by the next event.
 
 The `🗄 Datos` button in the panel shows SQLite stats and lets an admin compact
 the database (VACUUM) without typing a command.

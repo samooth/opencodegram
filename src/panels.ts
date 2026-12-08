@@ -119,8 +119,9 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       return [{ text: label, callback_data: `del:${s.id}` }];
     });
     const nav: InlineButton[] = [];
-    if (page > 0) nav.push({ text: "◀ Anterior", callback_data: `delsessions:page:${page - 1}` });
-    if (start + pageSize < total) nav.push({ text: "Siguiente ▶", callback_data: `delsessions:page:${page + 1}` });
+    const filterSuffix = filterChatId !== undefined ? ":g" : "";
+    if (page > 0) nav.push({ text: "◀ Anterior", callback_data: `delsessions:page:${page - 1}${filterSuffix}` });
+    if (start + pageSize < total) nav.push({ text: "Siguiente ▶", callback_data: `delsessions:page:${page + 1}${filterSuffix}` });
     if (nav.length) keyboard.push(nav);
     keyboard.push([{ text: "📂 Sesiones", callback_data: "panel:sessions" }, { text: "🏠 Panel", callback_data: "panel:home" }]);
     await sendOrEditRich(chatId, messageId, `<b>Borrar sesiones</b> (${start + 1}-${Math.min(start + pageSize, total)} of ${total})\n\n${table}`, {

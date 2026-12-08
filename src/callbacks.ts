@@ -1,6 +1,6 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
-import { setLocale } from "./i18n.js";
+import { setLocale, t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
 import { isRouteAdmin } from "./commands/shared.js";
 import type { InlineKeyboard } from "./apitypes.js";
@@ -20,12 +20,14 @@ import { dbStats, renderDbPanel, vacuum } from "./db.js";
 import { collectStats, renderStatsPanel, writeStatsReport, type StatsPeriod, type StatsScope } from "./stats.js";
 import { isShellTool, parseShellCommand } from "./status-render.js";
 import { showSessionPicker } from "./messages.js";
+import { startPrompt } from "./prompt.js";
 import { clampText, copyTextButton, esc, markdownToHtml, sessionHeader, shortSessionId, threadOpts, truncate } from "./util.js";
 import { assistantText, buildLastTurnCard, contextItems } from "./syncview.js";
-import { cancelAutoRetry, notePromptSent } from "./autoretry.js";
+import { cancelAutoRetry } from "./autoretry.js";
 import { clearRetryNotice } from "./events.js";
 import { join } from "node:path";
 import { handleTranscriptPage, handleCardView, handleHistory, handleHistoryFormatPicker, handlePagePicker, handlePickerJump } from "./callbacks/history.js";
+import { schedulePermissionReasonTimeout } from "./permission-reason.js";
 
 type CallbackHandler = (
   deps: BotDeps,
@@ -36,7 +38,7 @@ type CallbackHandler = (
   data: string,
 ) => Promise<void>;
 
-const PREFIXES = [
+export const PREFIXES = [
   "panel:",
   "perm:",
   "permthread:",
@@ -127,15 +129,14 @@ async function handlePerm(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numb
     return;
   }
   if (action === "rejectreason") {
-    // A reason is pending: clear the auto-reject timer so it does not fire
-    // while the user types. handleMessage will finish the decision by calling
-    // replyPermission("reject") with the reason text.
-    if (info.timeoutHandle) clearTimeout(info.timeoutHandle);
-    const reasonKey = deps.store.routeKey(info.chatId, cq.message?.message_thread_id);
+    // Clear auto-reject; reject with reason will finish after the requester
+    // sends one normal message. Slash commands and other users never count.
+    info.threadId = info.threadId ?? threadId ?? cq.message?.message_thread_id;
+    info.requestedBy = cq.from?.id;
+    info.createdAt = info.createdAt ?? Date.now();
+    const reasonKey = deps.store.routeKey(info.chatId, info.threadId);
     deps.awaitingReason.set(reasonKey, requestId);
-    setTimeout(() => {
-      if (deps.awaitingReason.get(reasonKey) === requestId) deps.awaitingReason.delete(reasonKey);
-    }, 2 * 60 * 1000);
+    schedulePermissionReasonTimeout(deps, requestId);
     await deps.tg.answerCallbackQuery(cq.id, "Envía el motivo como mensaje").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     if (info.messageId) {
       await deps.tg.editRichMessage(info.chatId, info.messageId, `<b>Reject with reason</b>\nSend your reason in the next message.`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
@@ -259,10 +260,11 @@ async function handleRuncmd(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
 }
 
 async function handleDelsessions(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
-  const m = data.match(/^delsessions:page:(\d+)$/);
+  const m = data.match(/^delsessions:page:(\d+)(:g)?$/);
   if (!m) return;
   await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  await deps.panels.showDeleteSessions(chatId, parseInt(m[1], 10), cq.message?.message_id, threadId);
+  const filterChatId = m[2] ? chatId : undefined;
+  await deps.panels.showDeleteSessions(chatId, parseInt(m[1], 10), cq.message?.message_id, threadId, filterChatId);
 }
 
 async function handleDel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
@@ -340,7 +342,7 @@ async function handleAgent(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
   const m = data.match(/^agent:(.+)$/);
   if (!m) return;
   const name = m[1];
-  const s = await deps.sessions.ensureActiveSession(chatId, threadId);
+  const s = await deps.sessions.restoreActiveSession(chatId, threadId);
   if (!s) {
     await deps.tg.answerCallbackQuery(cq.id, "No hay sesión activa").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
@@ -458,7 +460,9 @@ async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
   ) {
     const active = deps.store.getActiveSession(chatId, threadId);
     if (active) {
-      active.activityExpanded = settings.showThinking || settings.showShell || settings.showTools;
+      if (key === "showThinking" || key === "showShell" || key === "showTools") {
+        active.activityExpanded = settings.showThinking || settings.showShell || settings.showTools;
+      }
       active.reasoningCollapsed = !settings.thinkingExpanded;
       active.thoughtsCollapsed = !settings.showThinking;
       active.shellCollapsed = !settings.toolsExpanded;
@@ -731,6 +735,10 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
   }
   if (data === "panel:settings") {
     await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    if (!isRouteAdmin(deps, chatId, threadId, cq.from?.id)) {
+      await tg.sendRichMessage(chatId, t("onlyAdminSettings"), threadOpts(threadId)).catch(() => {});
+      return;
+    }
     const s = settings.get(chatId);
     const opts = { ...threadOpts(threadId), reply_markup: { inline_keyboard: settingsKeyboard(s) } };
     // Replace the tapped message instead of stacking a new settings message.
@@ -816,8 +824,22 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
   }
   if (data === "panel:bg") {
     let s = store.getActiveSession(chatId, threadId);
+    // Background belongs to the session whose card carries this button, not
+    // necessarily whichever session is currently selected in this topic.
+    if (messageId !== undefined) {
+      const sid = store.findSessionByStatusMessage(chatId, messageId) ?? store.messageToSession.get(`${chatId}:${messageId}`);
+      if (sid) s = store.sessionsById.get(sid) ?? store.findSessionById(sid);
+    }
     if (!s) {
-      await tg.answerCallbackQuery(cq.id, "No hay sesión activa").catch(() => {});
+      try {
+        await sessions.restoreActiveSession(chatId, threadId);
+        s = store.getActiveSession(chatId, threadId);
+      } catch {
+        s = undefined;
+      }
+    }
+    if (!s) {
+      await tg.answerCallbackQuery(cq.id, "No hay sesión activa").catch((err) => console.warn("[callbacks]", err?.message ?? err));
       return;
     }
     try {
@@ -1278,12 +1300,9 @@ export const CALLBACK_DISPATCH: Record<string, CallbackHandler> = {
         deps.pendingGroupPrompts.delete(route);
         const s = deps.store.findSessionById(sessionId);
         if (s) {
-          s.targetChatId = chatId;
-          s.targetThreadId = threadId;
-          await deps.status.startStatus(chatId, s);
-          void deps.oc.prompt(s.sessionId, pending.text, pending.files).catch((err) => {
-            deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-          });
+          const send = (html: string, opts: Record<string, unknown> = {}) =>
+            deps.tg.sendRichMessage(chatId, html, { ...threadOpts(threadId), ...opts });
+          await startPrompt(deps, chatId, threadId, s, pending.text, send, pending.files);
           return;
         }
       }
@@ -1324,6 +1343,7 @@ async function handleStats(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
   let scope: StatsScope = "chat";
   if (action === "period") {
     period = (parts[1] as StatsPeriod) ?? "7d";
+    scope = (parts[2] as StatsScope) ?? "chat";
   } else if (action === "scope") {
     scope = (parts[1] as StatsScope) ?? "chat";
     period = (parts[2] as StatsPeriod) ?? "7d";
@@ -1450,12 +1470,9 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
       await tg.sendRichMessage(chatId, "No hay sesión activa.", threadOpts(threadId));
       return;
     }
-    // Send the configured text as a prompt.
+    // Send the configured text as a prompt through the canonical dispatcher.
     const send = (html: string, opts: Record<string, unknown> = {}) => tg.sendRichMessage(chatId, html, { ...(threadId ? { message_thread_id: threadId } : {}), ...opts });
-    await deps.status.startStatus(chatId, s).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    void deps.oc.prompt(s.sessionId, btn.text).catch(async (err) => {
-      await send(`❌ ${esc(String(err))}`);
-    });
+    await startPrompt(deps, chatId, threadId, s, btn.text, send);
     return;
   }
 
@@ -1472,32 +1489,9 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
       await deps.sessions.activateSession(chatId, sessionId, true, threadId);
       const s = await deps.sessions.resolveSessionForRetry(chatId, threadId);
       if (!s) throw new Error("session not found");
-      s.targetChatId = chatId;
-      s.targetThreadId = threadId;
-      deps.store.rememberSessionChat(s.sessionId, chatId);
-      deps.store.rememberActiveRoute(chatId, threadId, s.sessionId);
-      deps.store.rememberDelivery(s.sessionId, chatId, threadId);
-      // A manual retry supersedes any pending auto-retry: cancel it and drop
-      // its notice so the two cannot race and duplicate the answer.
-      cancelAutoRetry(s.sessionId);
-      clearRetryNotice(s.sessionId);
-      s.promptStartTime = Date.now();
-      deps.store.rememberLastChat(s.sessionId, chatId);
-      deps.store.rememberLastPrompt(s.sessionId, prompt);
-      notePromptSent(s.sessionId, prompt);
-      await deps.status.startStatus(chatId, s);
-      if (s.statusMessageId) deps.store.rememberMessageSession(chatId, s.statusMessageId, s.sessionId);
-      s.statusTimer = setInterval(() => {
-        deps.status.updateStatus(chatId, s).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      }, 5000);
-      await deps.oc.prompt(s.sessionId, prompt).catch(async (err) => {
-        if (s.statusTimer) {
-          clearInterval(s.statusTimer);
-          s.statusTimer = undefined;
-        }
-        await deps.status.finishStatus(chatId, s).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-        await tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId));
-      });
+      const send = (html: string, opts: Record<string, unknown> = {}) =>
+        tg.sendRichMessage(chatId, html, { ...threadOpts(threadId), ...opts });
+      await startPrompt(deps, chatId, threadId, s, prompt, send);
     } catch (err) {
       await tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId));
     }

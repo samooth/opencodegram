@@ -23,6 +23,11 @@ export type PermissionInfo = {
   resource: string;
   /** Handle of the 5-minute auto-reject timer, cleared when a decision is made. */
   timeoutHandle?: ReturnType<typeof setTimeout>;
+  /** Chat/thread where this permission was requested. */
+  threadId?: number;
+  /** User who opened a reject-with-reason capture. */
+  requestedBy?: number;
+  createdAt?: number;
 };
 
 export type FormField = {

@@ -8,6 +8,9 @@ import { esc } from "./util.js";
 
 export type ThreadRole = "viewer" | "operator" | "admin";
 
+/** A pending @username grant older than this is forgotten (usernames recycle). */
+export const PENDING_PERMISSION_TTL_MS = 7 * 24 * 60 * 60_000;
+
 export type ThreadPermissions = {
   allowedUsers: number[];
   adminUsers: number[];
@@ -36,6 +39,15 @@ export class PermissionStore {
     this.jsonFile = join(dataDir, "permissions.json");
     this.migrateJson();
     this.migrateLegacyDb();
+    this.prunePendingGrants();
+  }
+
+  /**
+   * Pending @username grants must not live forever: Telegram usernames can be
+   * released and claimed by someone else. Forget grants older than the TTL.
+   */
+  private prunePendingGrants(): void {
+    this.db.run("DELETE FROM permission_pending WHERE created_at < ?", Date.now() - PENDING_PERMISSION_TTL_MS);
   }
 
   /** Import the standalone `permissions.db` used by 0.3.x, if present. */
@@ -180,7 +192,7 @@ export class PermissionStore {
     if (!/^[a-z0-9_]{1,32}$/.test(clean)) return {};
     this.db.run(
       "INSERT INTO permission_pending (route_key, username, role, created_at) VALUES (?, ?, ?, ?) " +
-      "ON CONFLICT(route_key, username) DO UPDATE SET role = excluded.role",
+      "ON CONFLICT(route_key, username) DO UPDATE SET role = excluded.role, created_at = excluded.created_at",
       routeKey, clean, role, Date.now(),
     );
     return { pending: clean };
@@ -194,6 +206,7 @@ export class PermissionStore {
   claimPendingUser(routeKey: string, userId: number, username?: string | null): ThreadRole | undefined {
     const clean = (username ?? "").replace(/^@/, "").trim().toLowerCase();
     if (!clean || !Number.isSafeInteger(userId) || userId <= 0) return undefined;
+    this.prunePendingGrants();
     const pending = this.db.query(
       "SELECT role FROM permission_pending WHERE route_key = ? AND username = ?",
     ).get(routeKey, clean) as { role: string } | null;
@@ -219,6 +232,7 @@ export class PermissionStore {
   }
 
   listPendingUsers(routeKey: string): PendingPermission[] {
+    this.prunePendingGrants();
     const rows = this.db.query(
       "SELECT username, role FROM permission_pending WHERE route_key = ? ORDER BY username",
     ).all(routeKey) as Array<{ username: string; role: string }>;

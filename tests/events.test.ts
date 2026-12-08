@@ -44,6 +44,40 @@ function makeDeps() {
   return { deps, store };
 }
 
+describe("event dispatcher isolation", () => {
+  test("a hung handler for one session does not block another session", async () => {
+    const { deps, store } = makeDeps();
+    const { createEventDispatcher } = await import("../src/events.js");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const handled: string[] = [];
+    deps.finishStatus = async (_chatId: number, s: any) => {
+      handled.push(s.sessionId);
+      if (s.sessionId === "ses_hung") await gate;
+    };
+    const a = { sessionId: "ses_hung", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false, statusMessageId: 11 } as any;
+    const b = { sessionId: "ses_other", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false, statusMessageId: 12 } as any;
+    for (const s of [a, b]) {
+      store.sessionsById.set(s.sessionId, s);
+      store.rememberDelivery(s.sessionId, 123);
+    }
+    const dispatch = createEventDispatcher(deps);
+    dispatch({ type: "session.idle", data: { sessionID: a.sessionId } });
+    dispatch({ type: "session.idle", data: { sessionID: b.sessionId } });
+
+    for (let i = 0; i < 50 && !handled.includes(b.sessionId); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+
+    expect(handled).toContain("ses_other");
+    release();
+    for (let i = 0; i < 50 && !handled.includes(a.sessionId); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(handled).toContain("ses_hung");
+  });
+});
+
 describe("subagent thread inheritance", () => {
   test("an already known child also inherits the parent topic", async () => {
     const { deps, store } = makeDeps();
@@ -334,6 +368,55 @@ describe("separate answer delivery", () => {
   test("flexible mode keeps the historic auto behaviour", () => {
     expect(wantsSeparateAnswer({ ...base, displayMode: "flexible" }, "x".repeat(2000))).toBe(true);
     expect(wantsSeparateAnswer({ ...base, displayMode: "flexible" }, "corto")).toBe(false);
+  });
+
+  test("duplicate text.ended does not clear retry state for current turn", async () => {
+    const { notePromptSent, dispatchRetry, isAutoRetryScheduled, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    const { noteTelegramPrompt } = await import("../src/events.js");
+    resetAutoRetryForTests();
+    const { deps, store } = makeDeps();
+    const sid = "ses_duplicate_retry";
+    const s = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false, lastFinalMessageId: "msg1" } as any;
+    store.sessionsById.set(sid, s);
+    store.rememberSessionChat(sid, 123);
+    noteTelegramPrompt(sid, "prompt actual");
+    notePromptSent(sid, "prompt actual");
+    dispatchRetry(sid, 60_000, async () => {});
+    expect(isAutoRetryScheduled(sid)).toBe(true);
+
+    await handleEvent({ type: "session.text.ended", data: { sessionID: sid, assistantMessageID: "msg1", text: "" } } as any, deps);
+
+    expect(isAutoRetryScheduled(sid)).toBe(true);
+    resetAutoRetryForTests();
+  });
+
+  test("auto-retry resets turn bookkeeping before dispatching", async () => {
+    const { resetAutoRetryForTests } = await import("../src/autoretry.js");
+    resetAutoRetryForTests();
+    const { deps, store } = makeDeps();
+    (deps as any).config = { AUTO_RETRY_ENABLED: true, RETRY_BACKOFF_BASE_MS: 10, RETRY_BACKOFF_MAX_MS: 10, RETRY_BACKOFF_FACTOR: 1, AUTO_RETRY_MAX_ATTEMPTS: 3, AUTO_RETRY_MAX_AGE_MS: 60000 };
+    const sid = "ses_auto_retry_bookkeeping";
+    const s = { sessionId: sid, buffer: "resto del turno", reasoningBuffer: "razón", toolCalls: [], toolCallDetails: [], stopped: true, promptStartTime: 1, lastFinalMessageId: "msg_old" } as any;
+    store.sessionsById.set(sid, s);
+    store.rememberSessionChat(sid, 123);
+    store.rememberDelivery(sid, 123, 7);
+    store.rememberLastPrompt(sid, "hola");
+    const { noteTelegramPrompt } = await import("../src/events.js");
+    const { notePromptSent } = await import("../src/autoretry.js");
+    noteTelegramPrompt(sid, "hola");
+    notePromptSent(sid, "hola");
+    const prompts: unknown[] = [];
+    deps.oc.prompt = async (...args: unknown[]) => { prompts.push(args); };
+
+    await handleEvent({ type: "session.execution.failed", data: { sessionID: sid, error: { message: "429 Too Many Requests" } } } as any, deps);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(prompts).toEqual([[sid, "hola"]]);
+    expect(s.promptStartTime).toBeGreaterThan(1);
+    expect(s.buffer).toBe("");
+    expect(s.reasoningBuffer).toBe("");
+    expect(s.stopped).toBe(false);
+    resetAutoRetryForTests();
   });
 
   test("answer embedded in the card is never duplicated", () => {

@@ -38,7 +38,7 @@ actions are also reachable by button (`🔐 Permisos`, `➕ Añadir usuario`, `�
   - **Card details**: resources, theme, diff style, preview/history, token speed,
     compact card, thinking/tool toggles and celebration.
   - In unified mode, M2 streams the live strip; long answers can be opened with
-    **`📄 Ver completo`** or delivered as separate messages when configured.
+    **`📄 Respuesta`** or delivered as separate messages when configured.
 - `/permissions` — granular ACLs for the current thread/topic (admin only):
   `readonly on|off`, `inherit on|off`, `add @usuario|id [operator|admin]`,
   `remove @usuario|id`. Users are shown as `@username` in the panel; the bot
@@ -65,7 +65,7 @@ The session card (M2) keyboard offers:
 - **◀ / N/M ⊞ / ▶** — page navigation; `⊞` opens a page picker grid (jump to
   any page; the picker closes itself after choosing).
 - **⏭ Última** — jump back to the live page after browsing.
-- **📄 Ver completo** — full final answer as message(s).
+- **📄 Respuesta** — full final answer as message(s).
 - **📥 Exportar** — choose a format: HTML (styled document), Markdown,
   JSON-LD (schema.org dataset with metadata + training pairs) or JSONL (one
   OpenAI-style chat object per turn, ideal for fine-tuning). Exports include

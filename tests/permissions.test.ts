@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { PermissionStore, buildGlobalAllowed } from "../src/permissions.js";
+import { getDatabase } from "../src/db.js";
 
 const TEST_ROOT = "/tmp/opencode";
 let root: string;
@@ -184,6 +185,28 @@ describe("PermissionStore", () => {
     expect(reloaded.listPendingUsers("1:2")).toEqual([{ username: "futuro", role: "admin" }]);
     expect(reloaded.removePendingUser("1:2", "@futuro")).toBe(true);
     expect(reloaded.listPendingUsers("1:2")).toEqual([]);
+  });
+
+  test("expired pending grants are ignored and pruned", () => {
+    const dataDir = join(root, "data");
+    const s = new PermissionStore(dataDir);
+    s.addUserByUsername("1:2", "viejo", "operator");
+    const db = getDatabase(dataDir);
+    db.run("UPDATE permission_pending SET created_at = ? WHERE username = ?", Date.now() - 8 * 24 * 60 * 60_000, "viejo");
+    expect(s.listPendingUsers("1:2")).toEqual([]);
+    expect(s.claimPendingUser("1:2", 555, "viejo")).toBeUndefined();
+    expect(s.get("1:2").allowedUsers).toEqual([]);
+  });
+
+  test("re-adding an expired @username refreshes its timestamp", () => {
+    const dataDir = join(root, "data");
+    const s = new PermissionStore(dataDir);
+    s.addUserByUsername("1:2", "ana", "operator");
+    const db = getDatabase(dataDir);
+    db.run("UPDATE permission_pending SET created_at = ? WHERE username = ?", Date.now() - 8 * 24 * 60 * 60_000, "ana");
+    s.addUserByUsername("1:2", "ana", "admin");
+    expect(s.listPendingUsers("1:2")).toEqual([{ username: "ana", role: "admin" }]);
+    expect(s.claimPendingUser("1:2", 777, "ana")).toBe("admin");
   });
 
   test("buildGlobalAllowed parses config", () => {

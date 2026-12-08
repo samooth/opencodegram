@@ -481,7 +481,7 @@ ${body}
       primary.push({ text: "▶️ Continuar", callback_data: `retry:${s.sessionId}` });
       primary.push({ text: t("history"), callback_data: `histfmt:${s.sessionId}` });
     } else {
-      // When the answer is already embedded in the card, a "Ver completo"
+      // When the answer is already embedded in the card, a "Respuesta"
       // button is confusing (it makes users think the visible answer is a
       // teaser). The full answer is also always reachable via 📖 Leer.
       if (s.lastFinalText && !view.answerInCard) primary.push({

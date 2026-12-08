@@ -78,6 +78,20 @@ function renderEditSection(chatId: number, s: ChatSession, settings: ChatSetting
 }
 
 export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdits, rememberCot, rememberStatusMessage, forgetStatusMessage, store, transcript, dashboard, mcpEvents, ocActiveSessionIds }: StatusDeps) {
+  // Live snapshots only seed the edit buttons of the latest cards. Bound the map
+  // like the persisted store does; otherwise a long-lived process accumulates
+  // one ChatSession per finished turn forever.
+  const LIVE_PENDING_EDITS_MAX = 100;
+  const rememberLiveEdits = (key: string, s: ChatSession): void => {
+    pendingEdits.delete(key);
+    pendingEdits.set(key, s);
+    while (pendingEdits.size > LIVE_PENDING_EDITS_MAX) {
+      const oldest = pendingEdits.keys().next();
+      if (oldest.done) break;
+      pendingEdits.delete(oldest.value);
+    }
+  };
+
   /**
    * Live strip for the session card. Latest tool and thought are shown at the
    * bottom of the message (above resource indicators) for readability.
@@ -490,7 +504,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     s.lastTurnError = undefined;
     s.stopped = false;
     s.transcriptPage = undefined;
-    // Keep the previous turn's final answer reference so the "Ver completo"
+    // Keep the previous turn's final answer reference so the "Respuesta"
     // button stays available; the card content itself is reset via transcriptPage.
     s.lastFinalMessageId = undefined;
     s.lastFinalTelegramMessageId = undefined;
@@ -818,7 +832,7 @@ ${markdownToHtml(chunk)}</blockquote>`;
       const finalCardId = s.transcriptMessageId;
       if (editSnapshot && finalCardId) {
         store?.rememberPendingEdits(chatId, finalCardId, s.sessionId, editSnapshot);
-        pendingEdits.set(pendingEditsKey(chatId, finalCardId), s);
+        rememberLiveEdits(pendingEditsKey(chatId, finalCardId), s);
       }
       return;
     }
@@ -828,7 +842,7 @@ ${markdownToHtml(chunk)}</blockquote>`;
       const messageId = s.statusMessageId;
       s.expandedEditIndex = undefined;
       if (editDetails.length) {
-        pendingEdits.set(pendingEditsKey(chatId, messageId), s);
+        rememberLiveEdits(pendingEditsKey(chatId, messageId), s);
         store?.rememberPendingEdits(chatId, messageId, s.sessionId, editDetails.map((d) => ({ ...d })));
       }
       const fullThinking = (!s.stopped && s.reasoningBuffer.trim()) ? s.reasoningBuffer.trim() : "";
@@ -978,7 +992,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     if (!snap) return undefined;
     const key = pendingEditsKey(chatId, messageId);
     let s = pendingEdits.get(key) ?? store?.findSessionById(snap.sessionId);
-    if (s) pendingEdits.set(key, s);
+    if (s) rememberLiveEdits(key, s);
     const edits = (snap.edits?.length ? snap.edits : s?.toolCallDetails.filter((detail) => isEditTool(detail.name, detail.input)) ?? []) as Array<ChatSession["toolCallDetails"][number]>;
     if (!edits.length) return undefined;
     const header = s ? sessionHeader(s).trimEnd() : `📌 <code>ID: ${esc(shortSessionId(snap.sessionId))}</code>\n`;

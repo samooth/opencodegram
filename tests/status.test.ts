@@ -71,6 +71,32 @@ describe("status finishStatus", () => {
     expect(s.statusMessageId).toBeUndefined();
   });
 
+  test("pendingEdits is bounded so long-lived chats do not leak sessions", async () => {
+    const pendingEdits = new Map<string, ChatSession>();
+    const status = createStatusManager({
+      tg: { editRichMessage: async () => ({ message_id: 1 }), sendRichMessage: async () => ({ message_id: 2 }) } as any,
+      threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showTools: false }) as any,
+      pendingEdits,
+      rememberCot: () => {},
+      rememberStatusMessage: () => {},
+      forgetStatusMessage: () => {},
+    });
+    for (let i = 0; i < 120; i++) {
+      const s = makeSession({
+        sessionId: `ses_edit_${i}`,
+        statusMessageId: i,
+        targetChatId: 7,
+        toolCallDetails: [{ id: String(i), name: "write", input: JSON.stringify({ filePath: `f${i}.txt`, content: "x" }), status: "success" }],
+      });
+      await status.finishStatus(7, s);
+    }
+
+    expect(pendingEdits.size).toBeLessThanOrEqual(100);
+    expect(pendingEdits.has("7:0")).toBe(false);
+    expect(pendingEdits.has("7:119")).toBe(true);
+  });
+
   test("celebrateOnDone reacts with 🎉 once on a successful turn", async () => {
     const reactions: any[] = [];
     const tg = {

@@ -768,9 +768,9 @@ export function renderStatsPanel(data: StatsData, opts: StatsPanelOpts): {
   const mark = (v: boolean) => (v ? "• " : "");
   const keyboard: Array<Array<{ text: string; callback_data: string }>> = [
     [
-      { text: `${mark(opts.period === "7d")}7 días`, callback_data: "stats:period:7d" },
-      { text: `${mark(opts.period === "30d")}30 días`, callback_data: "stats:period:30d" },
-      { text: `${mark(opts.period === "all")}Todo`, callback_data: "stats:period:all" },
+      { text: `${mark(opts.period === "7d")}7 días`, callback_data: `stats:period:7d:${opts.scope}` },
+      { text: `${mark(opts.period === "30d")}30 días`, callback_data: `stats:period:30d:${opts.scope}` },
+      { text: `${mark(opts.period === "all")}Todo`, callback_data: `stats:period:all:${opts.scope}` },
     ],
     [
       { text: "📄 Reporte HTML", callback_data: `stats:export:${opts.period}:${opts.scope}` },

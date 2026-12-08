@@ -335,8 +335,8 @@ export class OpenCodeBridge {
     return this.client.session.background({ sessionID: sessionId });
   }
 
-  async replyPermission(sessionId: string, requestId: string, decision: "once" | "always" | "reject") {
-    return this.client.permission.reply({ sessionID: sessionId, requestID: requestId, decision });
+  async replyPermission(sessionId: string, requestId: string, decision: "once" | "always" | "reject", message?: string) {
+    return this.client.permission.reply({ sessionID: sessionId, requestID: requestId, decision, message });
   }
 
   events() {
