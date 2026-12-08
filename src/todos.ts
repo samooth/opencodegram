@@ -1,3 +1,5 @@
+import { esc } from "./util.js";
+
 /** A task item as emitted by OpenCode's `todo.updated` event. */
 export type TodoItem = {
   content: string;
@@ -39,10 +41,5 @@ export function renderTodos(todos: TodoItem[], opts?: { hideCompleted?: boolean 
 }
 
 function escapeTodo(text: string): string {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  return esc(String(text));
 }

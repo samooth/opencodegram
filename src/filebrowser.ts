@@ -19,7 +19,7 @@ import {
 import type { TelegramCallbackQuery, TelegramClient } from "./telegram.js";
 import type { ChatSession } from "./types.js";
 import type { ChatSettings } from "./settings.js";
-import { esc, threadOpts } from "./util.js";
+import { esc, threadOpts, truncate } from "./util.js";
 
 export type FileBrowserDeps = {
   tg: TelegramClient;
@@ -368,7 +368,7 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
     const rows = slice
       .map((entry) => {
         const size = entry.type === "directory" ? "—" : entry.type === "symlink" ? "external" : formatBytes(entry.size);
-        return `<tr><td>${entryIcon(entry)}</td><td><b>${esc(truncateText(entry.name, 80))}</b></td><td>${size}</td><td>${formatDate(entry.mtime)}</td></tr>`;
+        return `<tr><td>${entryIcon(entry)}</td><td><b>${esc(truncate(entry.name, 80))}</b></td><td>${size}</td><td>${formatDate(entry.mtime)}</td></tr>`;
       })
       .join("");
     const table = slice.length
@@ -429,7 +429,7 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
     const rows = slice
       .map((entry) => {
         const size = entry.type === "directory" ? "—" : formatBytes(entry.size);
-        return `<tr><td>${entryIcon(entry)}</td><td><code>${esc(truncateText(entry.path, 100))}</code></td><td>${size}</td></tr>`;
+        return `<tr><td>${entryIcon(entry)}</td><td><code>${esc(truncate(entry.path, 100))}</code></td><td>${size}</td></tr>`;
       })
       .join("");
     const table = slice.length
@@ -736,7 +736,7 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
       return true;
     } catch (err) {
       console.error("[files] callback failed", err);
-      await tg.answerCallbackQuery(cq.id, truncateText(fileErrorMessage(err), 180)).catch((err) => console.warn("[filebrowser]", err?.message ?? err));
+      await tg.answerCallbackQuery(cq.id, truncate(fileErrorMessage(err), 180)).catch((err) => console.warn("[filebrowser]", err?.message ?? err));
       await tg.sendRichMessage(chatId, `❌ ${esc(fileErrorMessage(err))}`, threadOpts(threadId)).catch((err) => console.warn("[filebrowser]", err?.message ?? err));
       return true;
     }
@@ -779,10 +779,6 @@ function parentPath(path: string): string {
   const parts = path.split("/").filter(Boolean);
   parts.pop();
   return parts.join("/");
-}
-
-function truncateText(text: string, max: number): string {
-  return text.length > max ? text.slice(0, max) + "…" : text;
 }
 
 function fitPreview(text: string, max: number): string {

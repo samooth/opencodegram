@@ -11,7 +11,7 @@ import { classifyFailure } from "./autoretry.js";
 import { isBusCallText, isBusToolName, parseBusCalls, parseBusEnvelope, type BusCall } from "./busplugin.js";
 
 export function truncateText(text: string, max: number): string {
-  return text.length > max ? text.slice(0, max) + "…" : text;
+  return truncate(text, max);
 }
 
 /**

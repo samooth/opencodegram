@@ -6,7 +6,7 @@
  * extra messages or callbacks are needed.
  */
 import { isBusCallText, isBusToolName } from "./busplugin.js";
-import { esc, executeCodeSummary, isFormTool, stripAgentMonologue } from "./util.js";
+import { esc, executeCodeSummary, isFormTool, stripAgentMonologue, truncate } from "./util.js";
 import { describeToolInput } from "./editutil.js";
 import type { CardVerbosity } from "./settings.js";
 
@@ -240,10 +240,6 @@ export function finishTool(a: TurnActivity, toolId: string, ok: boolean, opts: {
 function fmtDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? text.slice(0, max) + "…" : text;
 }
 
 const ICONS: Record<ActivityKind, string> = {

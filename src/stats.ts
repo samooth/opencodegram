@@ -793,12 +793,7 @@ export function renderStatsPanel(data: StatsData, opts: StatsPanelOpts): {
 // ---------------------------------------------------------------------------
 
 function h(value: unknown): string {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  return esc(String(value ?? ""));
 }
 
 const PALETTE = ["#7c5cff", "#22d3ee", "#34d399", "#fbbf24", "#fb7185", "#a78bfa", "#38bdf8", "#fb923c", "#4ade80", "#f472b6"];
