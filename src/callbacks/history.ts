@@ -4,6 +4,18 @@ import { esc, sessionDisplayName, threadOpts } from "../util.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+async function sendSessionUnavailable(deps: BotDeps, chatId: number, threadId: number | undefined): Promise<void> {
+  await deps.tg
+    .sendRichMessage(chatId, "⚠️ La sesión ya no está disponible.", threadOpts(threadId))
+    .catch((err) => console.warn("[callbacks]", err?.message ?? err));
+}
+
+async function answerSessionUnavailable(deps: BotDeps, cq: TelegramCallbackQuery): Promise<void> {
+  await deps.tg
+    .answerCallbackQuery(cq.id, "La sesión ya no está disponible.", { show_alert: true })
+    .catch((err) => console.warn("[callbacks]", err?.message ?? err));
+}
+
 export async function handleTranscriptPage(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   const m = data.match(/^tpage:(.+):(\d+)$/);
   if (!m) return;
@@ -14,7 +26,7 @@ export async function handleTranscriptPage(deps: BotDeps, cq: TelegramCallbackQu
   void deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   const s = deps.store.findSessionById(sessionId);
   if (!s || !deps.transcript) {
-    await deps.tg.sendRichMessage(chatId, "⚠️ La sesión ya no está disponible.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await sendSessionUnavailable(deps, chatId, threadId);
     return;
   }
   await deps.transcript.goToPage(chatId, s, page).catch((err) => {
@@ -32,7 +44,7 @@ export async function handleCardView(deps: BotDeps, cq: TelegramCallbackQuery, c
   const action = m[1];
   const s = deps.store.findSessionById(m[2]);
   if (!s) {
-    await deps.tg.answerCallbackQuery(cq.id, "La sesión ya no está disponible.", { show_alert: true }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await answerSessionUnavailable(deps, cq);
     return;
   }
   if (action === "read") s.readingMode = true;
@@ -50,7 +62,7 @@ export async function handleHistory(deps: BotDeps, cq: TelegramCallbackQuery, ch
   await deps.tg.answerCallbackQuery(cq.id, "Generando historial…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
   const s = deps.store.findSessionById(sessionId);
   if (!s || !deps.transcript) {
-    await deps.tg.sendRichMessage(chatId, "⚠️ La sesión ya no está disponible.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await sendSessionUnavailable(deps, chatId, threadId);
     return;
   }
   try {
@@ -121,7 +133,7 @@ export async function handleHistoryFormatPicker(deps: BotDeps, cq: TelegramCallb
   await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   const s = deps.store.findSessionById(sessionId);
   if (!s) {
-    await deps.tg.sendRichMessage(chatId, "⚠️ La sesión ya no está disponible.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await sendSessionUnavailable(deps, chatId, threadId);
     return;
   }
   const name = sessionDisplayName(s, sessionId);
@@ -151,7 +163,7 @@ export async function handlePagePicker(deps: BotDeps, cq: TelegramCallbackQuery,
   await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   const s = deps.store.findSessionById(sessionId);
   if (!s || !deps.transcript) {
-    await deps.tg.sendRichMessage(chatId, "⚠️ La sesión ya no está disponible.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await sendSessionUnavailable(deps, chatId, threadId);
     return;
   }
   const total = deps.transcript.pageCount(s);
@@ -186,7 +198,7 @@ export async function handlePickerJump(deps: BotDeps, cq: TelegramCallbackQuery,
   }
   const s = deps.store.findSessionById(sessionId);
   if (!s || !deps.transcript) {
-    await deps.tg.sendRichMessage(chatId, "⚠️ La sesión ya no está disponible.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await sendSessionUnavailable(deps, chatId, threadId);
     return;
   }
   await deps.transcript.goToPage(chatId, s, page).catch((err) => {
