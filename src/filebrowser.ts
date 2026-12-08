@@ -548,7 +548,7 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
       for (const prefix of prefixes) {
         if (value.startsWith(prefix)) return prefix;
       }
-      if (value === "fs:r" || value === "fs:send" || value === "fs:u" || value === "fs:preview" || value === "fs:summary") return value;
+      if (value === "fs:r" || value === "fs:send" || value === "fs:u" || value === "fs:preview") return value;
       return undefined;
     };
 
@@ -722,10 +722,6 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
           return true;
         }
         await openEntry(view, parseInt(entryMatch[1], 10), messageId, cq.id);
-        return true;
-      },
-      "fs:summary": async (_view, _chatId, _threadId, _messageId, cq) => {
-        await tg.answerCallbackQuery(cq.id, "Unknown file action").catch((err) => console.warn("[filebrowser]", err?.message ?? err));
         return true;
       },
     };

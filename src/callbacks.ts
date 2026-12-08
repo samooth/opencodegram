@@ -58,8 +58,6 @@ export const PREFIXES = [
   "set:",
   "cycle:",
   "preset:",
-  "goal:",
-  "qswitch:",
   "runcmd:",
   "connect:",
   "sessions:",
@@ -74,7 +72,6 @@ export const PREFIXES = [
   "hist:",
   "histfmt:",
   "ops:",
-  "profile:",
   "viewfull:",
   "activity:",
   "editfile:",
@@ -203,33 +200,6 @@ async function handleConnect(deps: BotDeps, cq: TelegramCallbackQuery, chatId: n
     }
   } catch (err) {
     console.error("[connect] failed", sessionId, err);
-    await deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId));
-  }
-}
-
-async function handleQswitch(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
-  const m = data.match(/^qswitch:(.+)$/);
-  if (!m) return;
-  const sessionId = m[1];
-  await deps.tg.answerCallbackQuery(cq.id, "Cambiando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  try {
-    await deps.sessions.activateSession(chatId, sessionId, false, threadId);
-  } catch (err) {
-    await deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId));
-  }
-}
-
-async function handleGoal(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
-  const m = data.match(/^goal:(pause|resume|clear):(.+)$/);
-  if (!m) return;
-  const action = m[1];
-  const sessionId = m[2];
-  await deps.tg.answerCallbackQuery(cq.id, action === "clear" ? "Limpiando…" : "Trabajando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  try {
-    void deps.oc.runCommand(sessionId, "goal", action).catch((err) => {
-      deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    });
-  } catch (err) {
     await deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId));
   }
 }
@@ -530,22 +500,6 @@ async function handleCycle(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
     }
     return;
   }
-  if (key === "longAnswerThreshold") {
-    const presets = [800, 1200, 1800, 2600, 3600];
-    const current = deps.settings.get(chatId).longAnswerThreshold;
-    const next = presets[(presets.indexOf(current) + 1) % presets.length] ?? presets[0];
-    const settings = deps.settings.set(chatId, "longAnswerThreshold", next);
-    await deps.tg.answerCallbackQuery(cq.id, `${LABELS.longAnswerThreshold} → ${next}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    if (messageId !== undefined) {
-      await deps.tg
-        .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
-          ...threadOpts(threadId),
-          reply_markup: { inline_keyboard: settingsKeyboard(settings) },
-        })
-        .catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    }
-    return;
-  }
   await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
 }
 
@@ -650,8 +604,6 @@ async function handlePermUI(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
     await deps.tg.answerCallbackQuery(cq.id, "Responde con: @usuario [operator|admin]").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     await deps.tg.sendRichMessage(chatId, "Responde con <code>@usuario</code> (o el ID) y el rol, p. ej. <code>@juan operator</code> o <code>123456 admin</code>. Si el @ todavía no se conoce, queda pendiente y se aplica en cuanto esa persona escriba en este thread.", threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
-  } else if (action === "refresh") {
-    await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   } else {
     await deps.tg.answerCallbackQuery(cq.id, "Acción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
@@ -903,15 +855,6 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
 }
 
 async function handleSessions(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
-  const filterMatch = data.match(/^sessions:filter:(all|running|group)$/);
-  if (filterMatch) {
-    const mode = filterMatch[1];
-    await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    if (mode === "running") await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, undefined, true);
-    else if (mode === "group") await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, chatId);
-    else await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId);
-    return;
-  }
   const folderMatch = data.match(/^sessions:folder:(\d+)$/);
   if (folderMatch) {
     await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
@@ -984,42 +927,6 @@ async function handleCmd(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
       .catch((err) => deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId)));
   } catch (err) {
     await deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId));
-  }
-}
-
-async function handleProfile(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
-  const name = data.slice("profile:".length);
-  let settings = deps.settings.get(chatId);
-  if (name === "unified") {
-    settings = deps.settings.set(chatId, "displayMode", "unified");
-    settings = deps.settings.set(chatId, "longAnswerDelivery", "auto");
-    settings = deps.settings.set(chatId, "cardBehavior", "refloat");
-  } else if (name === "unified_split") {
-    settings = deps.settings.set(chatId, "displayMode", "unified");
-    settings = deps.settings.set(chatId, "longAnswerDelivery", "message");
-    settings = deps.settings.set(chatId, "cardBehavior", "refloat_keep");
-  } else if (name === "flexible") {
-    settings = deps.settings.set(chatId, "displayMode", "flexible");
-    settings = deps.settings.set(chatId, "longAnswerDelivery", "auto");
-  } else {
-    await deps.tg.answerCallbackQuery(cq.id, "Perfil desconocido").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    return;
-  }
-  if (settings.displayMode === "unified") {
-    const s = deps.store.getActiveSession(chatId, threadId) ?? (await deps.sessions.restoreActiveSession(chatId, threadId).catch(() => undefined));
-    if (s) await deps.dashboard.ensure(chatId, threadId, s, { working: !!s.statusMessageId && !s.statusFinished }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  } else {
-    const dash = deps.store.getDashboard(chatId, threadId);
-    if (dash) await deps.tg.unpinChatMessage(chatId, { message_id: dash.messageId }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  }
-  await deps.tg.answerCallbackQuery(cq.id, `Perfil: ${name}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  if (messageId !== undefined) {
-    await deps.tg
-      .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
-        ...threadOpts(threadId),
-        reply_markup: { inline_keyboard: settingsKeyboard(settings) },
-      })
-      .catch((err) => console.warn("[callbacks]", err?.message ?? err));
   }
 }
 
@@ -1166,7 +1073,7 @@ async function handlePatch(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
  * native copy_text button is attached when the text fits.
  */
 async function handleCopy(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, _messageId: number | undefined, data: string) {
-  const m = data.match(/^copy:(answer|prompt|command|diff):(.+)$/);
+  const m = data.match(/^copy:(answer|command|diff):(.+)$/);
   if (!m) return;
   const kind = m[1];
   const rest = m[2];
@@ -1178,13 +1085,13 @@ async function handleCopy(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numb
   const diffText = kind === "diff" && diffMessageId
     ? deps.status.plainDiffFor?.(chatId, Number(diffMessageId))
     : undefined;
-  const text = (kind === "answer" ? s?.lastFinalText : kind === "prompt" ? deps.store.lastPromptBySession.get(sessionId) : kind === "command" ? lastCommand : diffText)?.trim();
+  const text = (kind === "answer" ? s?.lastFinalText : kind === "command" ? lastCommand : diffText)?.trim();
   if (!text) {
     await deps.tg.answerCallbackQuery(cq.id, "No hay nada que copiar todavía.", { show_alert: true }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   await deps.tg.answerCallbackQuery(cq.id, "Abriendo…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  const title = kind === "answer" ? "📄 Respuesta" : kind === "command" ? "🖥 Comando" : kind === "diff" ? "🧾 Diff" : "📝 Prompt";
+  const title = kind === "answer" ? "📄 Respuesta" : kind === "command" ? "🖥 Comando" : "🧾 Diff";
   const body = text.slice(0, 3600);
   const copy = copyTextButton(chatId, "📋 Copiar", body);
   const hint = chatId < 0 ? "\n<i>Mantén pulsado el bloque para copiar.</i>" : "";
@@ -1321,14 +1228,11 @@ export const CALLBACK_DISPATCH: Record<string, CallbackHandler> = {
   "set:": handleSet,
   "cycle:": handleCycle,
   "preset:": handlePreset,
-  "goal:": handleGoal,
-  "qswitch:": handleQswitch,
   "runcmd:": handleRuncmd,
   "connect:": handleConnect,
   "sessions:": handleSessions,
   "cmd:": handleCmd,
   "botcmd:": handleBotCommand,
-  "profile:": handleProfile,
   "viewfull:": handleViewFull,
   "stats:": handleStats,
 };
@@ -1426,7 +1330,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   };
   // Chat-wide state changes (delete sessions, shared settings) belong to route
   // admins only, no matter which button dispatched them.
-  const adminOnly = ["set:", "cycle:", "preset:", "profile:", "del:", "delsessions:", "delconfirm:"];
+  const adminOnly = ["set:", "cycle:", "preset:", "del:", "delsessions:", "delconfirm:"];
   if (!admin && adminOnly.some((p) => cbData.startsWith(p))) {
     await tg.answerCallbackQuery(cq.id, "Solo admin").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
@@ -1436,9 +1340,9 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   if (!admin && deps.permissions?.isReadOnly(routeKey)) {
     const mutating = [
       "panel:stop", "panel:bg", "panel:new", "retry:", "runcmd:", "botcmd:", "cmd:", "set:", "cycle:", "preset:",
-      "profile:", "model:", "agent:", "variant:", "qswitch:", "use:", "target:", "del:", "delsessions:", "delconfirm:",
+      "model:", "agent:", "variant:", "use:", "target:", "del:", "delsessions:", "delconfirm:",
       "connect:", "mcp:", "stage:", "unstage:", "commit:", "branch:", "worktree:", "vcs:", "perm:",
-      "permui:", "permthread:", "formreply:", "goal:", "edit:", "edits:", "spick:",
+      "permui:", "permthread:", "formreply:", "edit:", "edits:", "spick:",
     ];
     if (mutating.some((p) => cbData === p || cbData.startsWith(p))) {
       await tg.answerCallbackQuery(cq.id, "🔒 Solo lectura").catch((err) => console.warn("[callbacks]", err?.message ?? err));
@@ -1630,35 +1534,6 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
       await replaceWithPanel(messageId);
     } catch (err) {
       await tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId));
-    }
-    return;
-  }
-
-  const deleteMatch = cbData.match(/^delete:(confirm|cancel)(?::(.+))?$/);
-  if (deleteMatch) {
-    const action = deleteMatch[1];
-    const sessionId = deleteMatch[2];
-    if (action === "cancel") {
-      await tg.answerCallbackQuery(cq.id, "Cancelado").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      if (messageId !== undefined) {
-        await tg.editRichMessage(chatId, messageId, "Deletion cancelled.", { reply_markup: { inline_keyboard: [] } }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      }
-      return;
-    }
-    if (!sessionId) {
-      await tg.answerCallbackQuery(cq.id, "Sesión no encontrada").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      return;
-    }
-    await tg.answerCallbackQuery(cq.id, "Eliminando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    try {
-      await oc.deleteSession(sessionId);
-      store.forgetSession(sessionId);
-      if (messageId !== undefined) {
-        await tg.editRichMessage(chatId, messageId, `✅ Session deleted\n<code>${esc(sessionId)}</code>`, { reply_markup: { inline_keyboard: [] } }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      }
-      await sendPanel(chatId, threadId);
-    } catch (err) {
-      await tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId)).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     }
     return;
   }
