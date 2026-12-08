@@ -1,6 +1,5 @@
 /** Minimal structural types for OpenCode/Telegram API payloads used across the bot. */
 
-type ModelVariantLike = { id?: string; name?: string };
 export type InlineButton = {
   text: string;
   callback_data?: string;

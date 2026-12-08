@@ -75,11 +75,6 @@ export function throttleGap(chatId: number, baseMs: number): number {
   return capped;
 }
 
-/** Whether a chat is currently penalized (gap above base). */
-export function isThrottled(chatId: number): boolean {
-  return throttleMultiplier(chatId) > 1;
-}
-
 /** One line per penalized chat, for /ops. */
 export function describeThrottles(): string[] {
   const lines: string[] = [];

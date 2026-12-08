@@ -226,9 +226,10 @@ describe("virtual shell and tool stats", () => {
   });
 
   test("bus calls render in their own section, not in the shell", async () => {
-    const { renderVirtualShell, renderBusBlock, parseBusCall, formatBusCall } = await import("../src/status-render.js");
+    const { renderVirtualShell, renderBusBlock, formatBusCall } = await import("../src/status-render.js");
+    const { parseBusCalls } = await import("../src/busplugin.js");
     const code = 'const r = await tools.bus.send({\n to: "F4 dev",\n type: "REPORT",\n subject: "Puerta encolada"\n});\nreturn r';
-    const call = parseBusCall(code);
+    const call = parseBusCalls(code)[0];
     expect(call?.method).toBe("send");
     expect(formatBusCall(call!)).toContain("→ F4 dev REPORT · Puerta encolada");
     const details = [{ id: "1", name: "execute", input: JSON.stringify({ code }), status: "success" }] as any;

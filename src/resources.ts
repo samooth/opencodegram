@@ -24,7 +24,7 @@ export type GpuInfo = { name: string; usedMB: number; totalMB: number; util: num
 let gpuCache: { time: number; value: GpuInfo | null; refreshing: boolean } | null = null;
 const GPU_CACHE_TTL_MS = 5000;
 
-export function refreshGpuCache(): void {
+function refreshGpuCache(): void {
   if (gpuCache?.refreshing) return;
   if (!gpuCache) gpuCache = { time: 0, value: null, refreshing: true };
   else gpuCache.refreshing = true;
@@ -68,11 +68,6 @@ export function readGpuInfo(): GpuInfo | null {
   return stale;
 }
 
-
-/** Trigger a GPU cache refresh without blocking a render. */
-export function ensureGpuCache(): void {
-  refreshGpuCache();
-}
 
 let memCache: { time: number; value: number } | null = null;
 const MEM_CACHE_TTL_MS = 2000;

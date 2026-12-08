@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { noteTelegramFailure, noteTelegramSuccess } from "./ratethrottle.js";
 import { dtrace, debugTraceEnabled } from "./debuglog.js";
+import { PLAIN_MESSAGE_LIMIT } from "./constants.js";
+import { htmlToPlainText } from "./util.js";
 
 const API = "https://api.telegram.org";
 
@@ -332,7 +334,7 @@ export class TelegramClient {
       }
       // Message too long: fall back to truncated plain text to avoid losing it.
       if (/message is too long|RICH_MESSAGE_TEXT_TOO_LONG|MESSAGE_TOO_LONG/i.test(msg)) {
-        const plain = safe.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').slice(0, 3900);
+        const plain = htmlToPlainText(safe).slice(0, PLAIN_MESSAGE_LIMIT);
         const retryBody: Record<string, unknown> = { chat_id: chatId, text: plain };
         for (const [key, value] of Object.entries(opts)) {
           if (value === undefined || value === null) continue;
@@ -342,7 +344,7 @@ export class TelegramClient {
       }
       // Definite parse failure: fall back to plain text to avoid losing the message.
       if (/can't parse entities|can't find end of|unsupported start tag|parse/i.test(msg) && /400|Bad Request/i.test(msg)) {
-        const plain = safe.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').slice(0, 3900);
+        const plain = htmlToPlainText(safe).slice(0, PLAIN_MESSAGE_LIMIT);
         const retryBody: Record<string, unknown> = { chat_id: chatId, text: plain };
         for (const [key, value] of Object.entries(opts)) {
           if (value === undefined || value === null) continue;

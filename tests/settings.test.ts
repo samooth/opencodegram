@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS, withPreset } from "../src/settings.js";
+import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS } from "../src/settings.js";
 
 const TEST_ROOT = "/tmp/opencode";
 
@@ -84,7 +84,7 @@ describe("SettingsStore", () => {
   test("presets override the relevant flags without touching unrelated ones", () => {
     const store = new SettingsStore(dataDir);
     store.set(100, "previewLines", 80);
-    const terminal = withPreset(store.get(100), "terminal");
+    const terminal = store.applyPreset(100, "terminal");
     expect(terminal.cardPreset).toBe("terminal");
     expect(terminal.diffStyle).toBe("unified");
     expect(terminal.shellExpanded).toBe(true);

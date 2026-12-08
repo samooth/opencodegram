@@ -11,7 +11,6 @@ import {
   resolvePage,
   splitMarkdown,
   TRANSCRIPT_BLOCK_BUDGET,
-  TRANSCRIPT_MAX_BLOCKS,
   type TranscriptBlock,
   type TranscriptKind,
 } from "./transcript.js";
@@ -1136,5 +1135,3 @@ ${body}
   };
   return { addBlock, publish, awaitDrain, goToPage, renderPage, cardKeyboard, compactCardKeyboard, pagePickerKeyboard, turnSummary, clearPublishTimers: (sessionId: string) => { for (const key of [...publishTimers.keys()]) if (key === sessionId) { const t = publishTimers.get(key); if (t) clearTimeout(t); publishTimers.delete(key); } }, exportTranscriptHtml, exportTranscriptMarkdown, exportTranscriptJsonLd, exportTranscriptJsonl, pageCount, blocksOf, refloat, cleanupCard };
 }
-
-export { esc, TRANSCRIPT_MAX_BLOCKS };

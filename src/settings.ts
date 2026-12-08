@@ -32,7 +32,6 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
   minimal: {
     compactCard: true,
     sectionsExpanded: false,
-    showActionRail: false,
     showFinalInCard: false,
     cardVerbosity: "low",
     showThinking: false,
@@ -49,7 +48,6 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
   },
   balanced: {
     compactCard: true,
-    showActionRail: true,
     showFinalInCard: true,
     cardVerbosity: "medium",
     showThinking: true,
@@ -66,7 +64,6 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
   },
   verbose: {
     compactCard: false,
-    showActionRail: true,
     showFinalInCard: true,
     cardVerbosity: "high",
     showThinking: true,
@@ -84,7 +81,6 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
   },
   terminal: {
     compactCard: true,
-    showActionRail: true,
     showFinalInCard: true,
     cardVerbosity: "medium",
     diffStyle: "unified",
@@ -100,11 +96,6 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
     toolsExpanded: true,
   },
 };
-
-/** Pure helper: settings as they would look after applying a preset. */
-export function withPreset(settings: ChatSettings, preset: CardPreset): ChatSettings {
-  return { ...settings, ...PRESET_SETTINGS[preset], cardPreset: preset };
-}
 
 export type ChatSettings = {
   showThinking: boolean;
@@ -144,8 +135,6 @@ export type ChatSettings = {
   cardPreset: CardPreset;
   /** P1.1: keep the default card short, with ≤3 keyboard rows. */
   compactCard: boolean;
-  /** P1.2: show the last three actions as a live pipeline. */
-  showActionRail: boolean;
   /** Show the final answer directly in the finished card by default. */
   showFinalInCard: boolean;
   /** P2: react with 🎉 when a turn finishes successfully. */
@@ -192,7 +181,6 @@ export const DEFAULT_SETTINGS: ChatSettings = {
   cardVerbosity: "medium",
   cardPreset: "balanced",
   compactCard: true,
-  showActionRail: true,
   showFinalInCard: true,
   celebrateOnDone: false,
   sectionsExpanded: true,
@@ -317,7 +305,6 @@ export const LABELS: Record<keyof ChatSettings, string> = {
   cardVerbosity: "📊 Verbosidad",
   cardPreset: "🎛 Estilo",
   compactCard: "📏 Card compacto",
-  showActionRail: "⚡ Rail de acciones",
   showFinalInCard: "💬 Respuesta en el card",
   celebrateOnDone: "🎉 Celebración",
   sectionsExpanded: "📂 Secciones expandidas",

@@ -1,6 +1,7 @@
 import { loadConfig } from "./config.js";
 import { TelegramClient } from "./telegram.js";
 import { OpenCodeBridge, resolveServerPassword } from "./opencode.js";
+import { isTranscriptionEnabled, transcriptionAvailable } from "./transcribe.js";
 
 async function main() {
   const config = loadConfig();
@@ -13,6 +14,10 @@ async function main() {
   console.log("opencode:", JSON.stringify(info));
   const sessions = await oc.listSessions();
   console.log("sessions:", Array.isArray(sessions) ? sessions.length : JSON.stringify(sessions).slice(0, 200));
+  const voice = !isTranscriptionEnabled(config)
+    ? "disabled"
+    : (await transcriptionAvailable(config)) ? "available" : "configured but unavailable";
+  console.log(`voice transcription: ${voice}`);
   console.log("doctor: ok");
 }
 

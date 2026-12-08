@@ -172,3 +172,11 @@ describe("sessionDirectory", () => {
     expect(sessionDirectoryOrNull(undefined, { OPENCODE_DIRECTORY: "/repo/b" })).toBe("/repo/b");
   });
 });
+
+describe("htmlToPlainText", () => {
+  test("turns block tags into newlines and decodes entities once", async () => {
+    const { htmlToPlainText } = await import("../src/util.js");
+    const html = "<p>Hola &lt;mundo&gt; &amp; &#39;amigo&#39;</p><p>Segunda<br/>línea &amp;lt;literal&amp;gt;</p>";
+    expect(htmlToPlainText(html)).toBe("Hola <mundo> & 'amigo'\nSegunda\nlínea &lt;literal&gt;");
+  });
+});

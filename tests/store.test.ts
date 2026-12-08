@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SessionStore } from "../src/store.js";
-import { writeJsonAtomic } from "../src/persist.js";
 import type { ChatSession } from "../src/types.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -326,7 +325,7 @@ describe("SessionStore pending-edit snapshots", () => {
     store.rememberPendingEdits(100, 777, "ses_x", edits);
     expect(store.getPendingEditsSnapshot(100, 777)?.sessionId).toBe("ses_x");
     expect(store.getPendingEditsSnapshot(100, 777)?.edits?.length).toBe(1);
-    expect(store.getPendingEditsSession(100, 777)).toBe("ses_x");
+    expect(store.getPendingEditsSnapshot(100, 777)?.sessionId).toBe("ses_x");
 
     const reloaded = new SessionStore(dataDir);
     const snap = reloaded.getPendingEditsSnapshot(100, 777);
@@ -339,30 +338,21 @@ describe("SessionStore pending-edit snapshots", () => {
     const store = new SessionStore(dataDir);
     store.rememberPendingEdits(100, 555, "ses_group", [{ id: "g", name: "edit" }]);
     store.rememberPendingEdits(200, 555, "ses_private", [{ id: "p", name: "edit" }]);
-    expect(store.getPendingEditsSession(100, 555)).toBe("ses_group");
-    expect(store.getPendingEditsSession(200, 555)).toBe("ses_private");
+    expect(store.getPendingEditsSnapshot(100, 555)?.sessionId).toBe("ses_group");
+    expect(store.getPendingEditsSnapshot(200, 555)?.sessionId).toBe("ses_private");
     const reloaded = new SessionStore(dataDir);
     expect(reloaded.getPendingEditsSnapshot(100, 555)?.sessionId).toBe("ses_group");
     expect(reloaded.getPendingEditsSnapshot(200, 555)?.sessionId).toBe("ses_private");
-  });
-
-  test("forgetting a snapshot only affects that chat", () => {
-    const store = new SessionStore(dataDir);
-    store.rememberPendingEdits(100, 555, "ses_a", [{ id: "a", name: "edit" }]);
-    store.rememberPendingEdits(200, 555, "ses_b", [{ id: "b", name: "edit" }]);
-    store.forgetPendingEdits(100, 555);
-    expect(store.getPendingEditsSnapshot(100, 555)).toBeUndefined();
-    expect(store.getPendingEditsSnapshot(200, 555)?.sessionId).toBe("ses_b");
   });
 
   test("legacy message-id-only snapshots are dropped on load", () => {
     const store = new SessionStore(dataDir);
     store.rememberPendingEdits(300, 888, "ses_new", [{ id: "t", name: "edit" }]);
     // Simulate the old format: a numeric key without a chat id.
-    writeJsonAtomic(join(dataDir, "pendingEdits.json"), {
+    writeFileSync(join(dataDir, "pendingEdits.json"), JSON.stringify({
       "888": { sessionId: "ses_legacy" },
       "300:888": { sessionId: "ses_new" },
-    });
+    }));
     const reloaded = new SessionStore(dataDir);
     expect(reloaded.getPendingEditsSnapshot(300, 888)?.sessionId).toBe("ses_new");
     // The legacy entry cannot be resolved to any chat and is not loaded.

@@ -1,4 +1,3 @@
-import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,8 +5,6 @@ import type { ChatSession } from "./types.js";
 import type { TranscriptBlock } from "./transcript.js";
 import type { TodoItem } from "./todos.js";
 import { TRANSCRIPT_MAX_BLOCKS, TRANSCRIPT_MAX_THINKING_BLOCKS, TRANSCRIPT_MAX_TOOLS_BLOCKS } from "./transcript.js";
-import { esc, clampText } from "./util.js";
-import { renderResourceBlock, ensureGpuCache } from "./resources.js";
 import { logger } from "./logger.js";
 import { jsonRead, jsonWrite } from "./db.js";
 
@@ -170,10 +167,6 @@ export class SessionStore {
     this.saveDelivery();
   };
 
-  forgetDelivery = (sessionId: string) => {
-    if (this.deliveryBySession.delete(sessionId)) this.saveDelivery();
-  };
-
   threadOptsFor = (s: ChatSession | undefined): Record<string, unknown> => {
     const tid = s?.targetThreadId ?? s?.threadId;
     return tid ? { message_thread_id: tid } : {};
@@ -224,10 +217,6 @@ export class SessionStore {
       const oldest = [...children.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, children.size - MAX_SUBAGENTS);
       for (const [id] of oldest) children.delete(id);
     }
-  };
-
-  forgetSubagent = (parentId: string, childId: string): void => {
-    this.subagentsByParent.get(parentId)?.delete(childId);
   };
 
   /**
@@ -461,79 +450,6 @@ export class SessionStore {
     }
   };
 
-  cleanupStaleStatusMessages = async (tg: { editRichMessage: (chatId: number, messageId: number, html: string, opts?: Record<string, unknown>) => Promise<unknown>; sendRichMessage: (chatId: number, html: string, opts?: Record<string, unknown>) => Promise<{ message_id?: number }>; deleteMessage: (chatId: number, messageId: number) => Promise<boolean> }, oc?: { client: { session: { get: (args: { sessionID: string }) => Promise<unknown> } } }) => {
-    const entries = [...this.statusMessageBySession.entries()];
-    // Process in small batches to avoid overwhelming the Telegram API.
-    const BATCH = 5;
-    for (let i = 0; i < entries.length; i += BATCH) {
-      const batch = entries.slice(i, i + BATCH);
-      await Promise.allSettled(batch.map(async ([sessionId, info]) => {
-      try {
-        await tg.editRichMessage(info.chatId, info.messageId, "⏹ <b>Interrupted by restart</b>", {
-          ...(info.threadId ? { message_thread_id: info.threadId } : {}),
-          reply_markup: { inline_keyboard: [] },
-        });
-      } catch {
-        // ignore
-      }
-      // On restart, update the stale status message with the current session
-      // and its last activity instead of offering a retry prompt.
-      const lastPrompt = this.lastPromptBySession.get(sessionId);
-      let title = this.topicTitleBySession.get(sessionId);
-      let model: string | undefined;
-      let directory: string | undefined;
-      // Fetch the session to recover title + model + directory after a restart.
-      if (oc) {
-        try {
-          const sess = await oc.client.session.get({ sessionID: sessionId }) as { title?: string; model?: { providerID?: string; id?: string; variant?: string }; location?: { directory?: string }; directory?: string };
-          if (!title && sess?.title) title = sess.title;
-          if (sess?.model?.id && sess?.model?.providerID) model = `${sess.model.providerID}/${sess.model.id}${sess.model.variant ? ` (${sess.model.variant})` : ""}`;
-          directory = sess?.location?.directory ?? sess?.directory;
-        } catch {
-          // ignore
-        }
-      }
-      // Edit the stale status message in place (no new messages). The backend
-      // collapses "\n" in rich messages, so put everything inside a <pre>
-      // block (which preserves newlines) and append the resource block.
-      ensureGpuCache();
-      const dummy = { cpuHistory: [], memHistory: [] } as unknown as ChatSession;
-      const resources = renderResourceBlock(dummy);
-      const lines: string[] = [];
-      lines.push("🔄 Reiniciado");
-      if (title) lines.push(`📌 ${title}`);
-      if (model) lines.push(`🧠 ${model}`);
-      if (directory) lines.push(`📁 ${directory.split("/").filter(Boolean).pop() ?? directory}`);
-      lines.push(`Sesión: ${sessionId.slice(0, 16)}`);
-      if (lastPrompt) {
-        lines.push("");
-        lines.push("Última actividad:");
-        lines.push(lastPrompt.slice(0, 200));
-      }
-      const body = lines.join("\n");
-      const html = `<pre>${esc(body)}</pre>\n<hr/>\n${resources}`;
-      try {
-        await tg.editRichMessage(info.chatId, info.messageId, clampText(html, RICH_MESSAGE_LIMIT), {
-          ...(info.threadId ? { message_thread_id: info.threadId } : {}),
-          reply_markup: { inline_keyboard: [] },
-        });
-      } catch {
-        // Fallback: edit failed (e.g. message too old). Send a fresh message.
-        try {
-          await tg.sendRichMessage(info.chatId, clampText(html, RICH_MESSAGE_LIMIT), {
-            ...(info.threadId ? { message_thread_id: info.threadId } : {}),
-            reply_markup: { inline_keyboard: [] },
-          });
-        } catch {
-          // ignore
-        }
-      }
-      this.statusMessageBySession.delete(sessionId);
-      }));
-    }
-    this.saveStatusMessages();
-  };
-
   rememberTopicTitle = (sessionId: string, title: string) => {
     this.topicTitleBySession.set(sessionId, title);
     this.saveTopicTitles();
@@ -579,10 +495,6 @@ export class SessionStore {
   };
 
   getTodos = (sessionId: string): TodoItem[] => this.todosBySession.get(sessionId) ?? [];
-
-  clearTodos = (sessionId: string): void => {
-    if (this.todosBySession.delete(sessionId)) this.saveTodos();
-  };
 
   private saveTodos = () => {
     try {
@@ -703,17 +615,8 @@ export class SessionStore {
     }
   };
 
-  getPendingEditsSession = (chatId: number, messageId: number): string | undefined => {
-    return this.pendingEditsByMessage.get(pendingEditsKey(chatId, messageId))?.sessionId;
-  };
-
   getPendingEditsSnapshot = (chatId: number, messageId: number): { sessionId: string; edits?: EditDetail[] } | undefined => {
     return this.pendingEditsByMessage.get(pendingEditsKey(chatId, messageId));
-  };
-
-  forgetPendingEdits = (chatId: number, messageId: number) => {
-    this.pendingEditsByMessage.delete(pendingEditsKey(chatId, messageId));
-    this.savePendingEdits();
   };
 
   saveButtons = () => {
@@ -859,10 +762,6 @@ export class SessionStore {
     this.saveDashboard();
   };
 
-  clearDashboard = (chatId: number, threadId?: number) => {
-    if (this.dashboardByRoute.delete(this.routeKey(chatId, threadId))) this.saveDashboard();
-  };
-
   /**
    * Drop every binding that points at a chat the bot can no longer reach
    * (deleted group, kicked bot): dashboards, status cards, message mappings
@@ -998,13 +897,6 @@ export class SessionStore {
     this.transcriptBySession.set(sessionId, this.limitTranscript(list));
     this.dirtyTranscripts.add(sessionId);
     this.scheduleSaveTranscripts();
-  };
-
-  clearTranscript = (sessionId: string): void => {
-    if (this.transcriptBySession.delete(sessionId)) {
-      this.dirtyTranscripts.delete(sessionId);
-      void this.deleteTranscriptFile(sessionId);
-    }
   };
 
   saveTranscripts = async () => {

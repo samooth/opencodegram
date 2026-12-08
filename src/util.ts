@@ -108,6 +108,21 @@ export function copyTextButton(
   return { text: label, copy_text: { text: value } };
 }
 
+/** Plain-text version of a rich HTML message, for clipboard fallbacks. Decodes entities once (&amp; last). */
+export function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|li|blockquote|pre|tr)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Plain-text version of a rich HTML message, for clipboard fallbacks. */
 export function contextUsage(tokens: number | undefined, window: number | undefined): { percent: number; over: boolean } | undefined {
   if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens <= 0) return undefined;

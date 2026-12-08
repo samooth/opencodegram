@@ -31,11 +31,6 @@ export function busPluginInstalled(): boolean {
   return cached;
 }
 
-/** Reset the cached detection (tests / config reload). */
-export function resetBusPluginCache(): void {
-  cached = undefined;
-}
-
 /** True for any text containing a tools.bus.<method>(...) call (even truncated). */
 export function isBusCallText(text: string): boolean {
   return /tools\.bus\.\w+\s*\(/i.test(text || "");

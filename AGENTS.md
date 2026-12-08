@@ -102,7 +102,7 @@ Main modules:
 | `updates.ts` | Polling loop, update dispatch, offset persistence |
 | `telegram.ts` | Telegram client (messages, rich text, documents, pin/unpin) |
 | `util.ts` | Escaping, clamping, thread options, retry time, command parsing |
-| `files.ts` | Barrel re-export of `files/*` |
+| `files/index.ts` | Public entry point (barrel) of `files/*` |
 | `files/*` | Safe path resolution, listing, search, text preview, documents, zip, summary, tree |
 | `autoretry.ts` | Bounded auto-retry state after rate limits |
 | `ratethrottle.ts` | Adaptive per-chat edit throttle after Telegram 429s |
@@ -157,7 +157,7 @@ rendering fonts. Conditional MCP registration: `ENABLE_PLAYWRIGHT`,
 
 ## File access
 
-All Telegram-supplied paths go through `resolveSafePath` in `src/files.ts`:
+All Telegram-supplied paths go through `resolveSafePath` in `src/files/index.ts`:
 
 - resolves symlinks with `realpath`;
 - rejects `..`, absolute paths and symlinks that escape the session directory;
@@ -169,7 +169,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (599 tests across 54 files):
+`bun test` covers (592 tests across 54 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to
@@ -206,7 +206,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
   test-run detection (`bun test`, `pytest`, `go test`, …).
 - `tests/card-actions.test.ts` — contextual card keyboards per state,
   private/group copy gating and the finished turn receipt.
-- `tests/ux-p1.test.ts` — compact card and reading mode, live action rail,
+- `tests/ux-p1.test.ts` — compact card and reading mode, live action summary (no duplicate rail),
   turn navigation, PR-style diff review and `.patch` export.
 - `tests/ux-golden.test.ts` — golden card states, accessibility checks,
   resource indicators and the private web app.

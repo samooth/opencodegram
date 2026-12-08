@@ -5,7 +5,7 @@ import { SessionStore } from "../src/store.js";
 import { createTranscriptManager } from "../src/transcriptmanager.js";
 import { createStatusManager } from "../src/status.js";
 import { DEFAULT_SETTINGS, type ChatSettings } from "../src/settings.js";
-import { createTurnActivity, renderActionRail, recordTool, finishTool, recordThought } from "../src/activity.js";
+import { createTurnActivity, recordTool } from "../src/activity.js";
 import { handleCallback } from "../src/callbacks.js";
 import type { ChatSession } from "../src/types.js";
 
@@ -40,36 +40,14 @@ function makeHarness() {
   return { store, transcript, sent, edited };
 }
 
-describe("P1.2 live action rail", () => {
-  test("shows only the latest three real actions with duration and status", () => {
-    const a = createTurnActivity();
-    recordTool(a, "read", "leyendo", { at: 1000 });
-    finishTool(a, a.entries[0].toolId!, true, { at: 1200 });
-    recordTool(a, "edit", "editando", { at: 2000 });
-    finishTool(a, a.entries[1].toolId!, true, { at: 2300 });
-    recordTool(a, "bash", "bun test", { at: 3000 });
-    const rail = renderActionRail(a, 5000);
-    expect(rail).toContain("Últimas acciones");
-    expect(rail).toContain("✅ 📖");
-    expect(rail).toContain("✅ ✏️");
-    expect(rail).toContain("⏳ 🖥");
-    expect(rail).toContain("2.0s");
-    expect(rail).not.toContain("pensamiento");
-  });
-
-  test("thoughts alone do not produce a rail", () => {
-    const a = createTurnActivity();
-    recordThought(a, "analizando", { at: 1000 });
-    expect(renderActionRail(a)).toBe("");
-  });
-
+describe("P1.2 live action summary", () => {
   test("the live card shows actions once, without a duplicate rail", async () => {
     const published: any[] = [];
     const transcript = { publish: async (_c: number, _s: ChatSession, opts: any) => { published.push(opts); return 1; } } as any;
     const store = { lastPromptBySession: new Map(), getTodos: () => [], beginTurn: () => {} } as any;
     const status = createStatusManager({
       tg: {} as any, threadOptsFor: () => ({}),
-      getSettings: () => ({ ...DEFAULT_SETTINGS, cardVerbosity: "medium", showActionRail: true, showTools: false } as ChatSettings),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, cardVerbosity: "medium", showTools: false } as ChatSettings),
       pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
       store, transcript,
     } as any);

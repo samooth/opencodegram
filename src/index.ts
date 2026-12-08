@@ -15,7 +15,7 @@ import { SettingsStore } from "./settings.js";
 import { MetricsStore } from "./metrics.js";
 import { createOpsServer } from "./ops.js";
 import { PermissionStore } from "./permissions.js";
-import { importAllJson } from "./db.js";
+import { closeDatabase, importAllJson } from "./db.js";
 import { createPanels } from "./panels.js";
 import { createFileBrowser } from "./filebrowser.js";
 import { createSessionManager } from "./sessions.js";
@@ -173,8 +173,6 @@ async function main() {
   });
   const ops = createOpsServer({ config, oc, store, metrics, tg, adminChatId: config.ADMIN_TELEGRAM_USER_ID });
   console.log(`[opencodegram] ops: ${ops.url}`);
-  // Clean up status messages left stale by a previous (crashed/restarted) process.
-  // DISABLED: store.cleanupStaleStatusMessages(tg, oc).catch(() => {});
   // Proactively restore persisted sessions so their status cards are refreshed
   // instead of staying on "Reconnecting…". Run in parallel with a per-session
   // timeout so one stuck session cannot block the whole startup (and polling).
@@ -307,7 +305,7 @@ async function main() {
     // The transcript save is debounced (2 s); without an explicit flush the
     // last turn (including the final answer) is lost on shutdown.
     shutdownPromise = Promise.allSettled([store.flushTranscripts(), drainPolledUpdates()])
-      .then(() => undefined)
+      .then(() => { closeDatabase(store.dataDir); })
       .catch((err) => console.warn("[shutdown] drain failed", err?.message ?? err));
     return shutdownPromise;
   };

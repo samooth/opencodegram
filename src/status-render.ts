@@ -252,25 +252,6 @@ export function isShellTool(name: string): boolean {
     normalized === "execute" || normalized.includes("shell");
 }
 
-/** Extract a tools.bus.send() call from an `execute` code block. */
-export function parseBusSend(code: string): { to: string; type: string; subject: string } | null {
-  if (!code.includes("tools.bus.send")) return null;
-  const grab = (key: string): string => {
-    const m = code.match(new RegExp(`${key}\\s*:\\s*["\`]([^"\`]*?)["\`]`));
-    return m?.[1]?.trim() ?? "";
-  };
-  const to = grab("to") || grab("to_alias");
-  const type = grab("type");
-  const subject = grab("subject");
-  if (!to && !type && !subject) return null;
-  return { to, type, subject };
-}
-
-/** First bus call in a code block (compatibility helper). */
-export function parseBusCall(code: string): BusCall | null {
-  return parseBusCalls(code)[0] ?? null;
-}
-
 /** Human-readable label for a bus call (one line, no JS). */
 export function formatBusCall(call: { method: string; args: Record<string, string> }): string {
   const { method, args } = call;

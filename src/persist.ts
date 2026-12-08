@@ -19,10 +19,6 @@ export function writeFileAtomic(file: string, data: string): void {
   renameSync(tmp, file);
 }
 
-export function writeJsonAtomic(file: string, value: unknown, pretty = true): void {
-  writeFileAtomic(file, JSON.stringify(value, null, pretty ? 2 : 0));
-}
-
 /**
  * Read and parse a JSON file. When the contents are corrupt the file is moved
  * aside to `<file>.corrupt` (so it is not silently overwritten by the next

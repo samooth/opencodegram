@@ -7,7 +7,6 @@ import {
   noteTelegramSuccess,
   throttleMultiplier,
   throttleGap,
-  isThrottled,
   describeThrottles,
   throttleTotals,
 } from "../src/ratethrottle.js";
@@ -29,7 +28,7 @@ describe("adaptive throttle", () => {
   test("no failures means no penalty", () => {
     expect(throttleMultiplier(123)).toBe(1);
     expect(throttleGap(123, 5000)).toBe(5000);
-    expect(isThrottled(123)).toBe(false);
+    expect(throttleMultiplier(123)).toBe(1);
     expect(describeThrottles()).toEqual([]);
   });
 
@@ -38,7 +37,7 @@ describe("adaptive throttle", () => {
     const m = throttleMultiplier(123);
     // 1 + 6*0.5 = 4 max
     expect(m).toBe(4);
-    expect(isThrottled(123)).toBe(true);
+    expect(throttleMultiplier(123)).toBeGreaterThan(1);
     expect(throttleGap(123, 5000)).toBe(20000);
     expect(describeThrottles().length).toBe(1);
     expect(describeThrottles()[0]).toContain("123");
