@@ -1,4 +1,6 @@
-export type DiffStyle = "simple" | "unified";
+import type { DiffStyle } from "./settings.js";
+
+export type { DiffStyle };
 
 /** Todo bookkeeping is rendered as its own checklist, never as a file edit. */
 export function isTodoTool(name: string): boolean {
