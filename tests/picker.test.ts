@@ -37,6 +37,31 @@ describe("session picker", () => {
     expect(order).toEqual(["use:ses_new", "use:ses_mid", "use:ses_old"]);
   });
 
+  test("labels each session with title, then directory basename, then the id", async () => {
+    const store = new SessionStore(join(root, "data"));
+    const chatId = -100;
+    store.activeSessionByRoute.set(`${chatId}:1`, "ses_titled");
+    store.activeSessionByRoute.set(`${chatId}:2`, "ses_plain");
+    store.sessionsById.set("ses_titled", { sessionId: "ses_titled", topicTitle: "   ", directory: "/repo/proyecto/" } as any);
+    store.sessionsById.set("ses_plain", { sessionId: "ses_plain", topicTitle: undefined, directory: undefined } as any);
+    let apiCalls = 0;
+    const sent: any[] = [];
+    const deps = {
+      store,
+      tg: { sendRichMessage: async (...args: any[]) => { sent.push(args); return { message_id: 1 }; } },
+      oc: { client: { session: { get: async () => { apiCalls++; return {}; } } } },
+    } as any;
+
+    await showSessionPicker(deps, chatId, undefined, 0);
+
+    const labels = sent[0][2].reply_markup.inline_keyboard.flat().map((b: any) => b.text);
+    // Whitespace title must not win over the directory, and a local name must
+    // skip the OpenCode round-trip entirely.
+    expect(labels).toContain("proyecto");
+    expect(labels).toContain("ses_plain");
+    expect(apiCalls).toBe(1);
+  });
+
   test("shows a message when there are no sessions", async () => {
     const store = new SessionStore(join(root, "data"));
     const { deps, sent } = makeDeps(store);

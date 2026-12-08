@@ -174,7 +174,7 @@ export async function handlePagePicker(deps: BotDeps, cq: TelegramCallbackQuery,
   // P1.3: the picker tells the user what the current turn is about.
   const summary = deps.transcript.turnSummary(s).replace(/[<>&]/g, "");
   await deps.tg
-    .sendRichMessage(chatId, `⊞ <b>Ir a turno</b> · <i>${total} páginas de ${esc((s.topicTitle || "").trim() || sessionId.slice(0, 12))}</i>\n<i>${esc(summary)}</i>`, {
+    .sendRichMessage(chatId, `⊞ <b>Ir a turno</b> · <i>${total} páginas de ${esc(sessionDisplayName(s, sessionId.slice(0, 12)))}</i>\n<i>${esc(summary)}</i>`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: deps.transcript.pagePickerKeyboard(s, total) },
     })

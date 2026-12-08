@@ -149,5 +149,9 @@ describe("sessionDisplayName", () => {
     expect(sessionDisplayName({ topicTitle: "  Mi título  ", directory: "/repo/proyecto" }, "ses_x")).toBe("Mi título");
     expect(sessionDisplayName({ topicTitle: "   ", directory: "/repo/proyecto/" }, "ses_x")).toBe("proyecto");
     expect(sessionDisplayName({ directory: "" }, "ses_x")).toBe("ses_x");
+    expect(sessionDisplayName({ sessionId: "ses_y" }, undefined)).toBe("ses_y");
+    // An explicit empty fallback means "no local name": the caller keeps going.
+    expect(sessionDisplayName({ topicTitle: "   ", directory: "/repo/proyecto" }, "")).toBe("proyecto");
+    expect(sessionDisplayName({ topicTitle: "  " }, "")).toBe("");
   });
 });

@@ -219,7 +219,9 @@ export function sessionDisplayName(
   if (title) return title;
   const directory = session?.directory?.split("/").filter(Boolean).pop();
   if (directory) return directory;
-  return fallback || session?.sessionId || "sesión";
+  // An explicit empty fallback means "no local name": the caller decides
+  // (e.g. the session picker asks OpenCode before showing an id).
+  return fallback ?? session?.sessionId ?? "sesión";
 }
 
 export function sessionHeader(session?: { sessionId?: string; topicTitle?: string; directory?: string; model?: { id?: string; providerID?: string; variant?: string }; parentId?: string } | null, fallbackId?: string, showName = true, icon = "📌"): string {

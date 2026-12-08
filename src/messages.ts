@@ -11,7 +11,7 @@ import type { Config } from "./config.js";
 import type { SettingsStore } from "./settings.js";
 import type { TelegramClient, TelegramMessage } from "./telegram.js";
 import { handleCommand, KNOWN_COMMANDS } from "./commands.js";
-import { clampText, esc, normalizeCommandText, parseSlashCommand, sessionHeader, shortSessionId, threadOpts } from "./util.js";
+import { clampText, esc, normalizeCommandText, parseSlashCommand, sessionDisplayName, sessionHeader, shortSessionId, threadOpts } from "./util.js";
 import { transcribeFileStreaming, isTranscriptionEnabled } from "./transcribe.js";
 import type { ChatSession } from "./types.js";
 import { dtrace } from "./debuglog.js";
@@ -210,7 +210,7 @@ export async function showSessionPicker(
   const rows: Array<Array<{ text: string; callback_data: string }>> = [];
   for (const sid of slice) {
     const cs = store.findSessionById(sid);
-    let title = cs?.topicTitle ?? cs?.directory?.split("/").pop();
+    let title = sessionDisplayName(cs, "") || undefined;
     if (!title) {
       try {
         const sess = await oc.client.session.get({ sessionID: sid }) as { title?: string; location?: { directory?: string }; directory?: string };
