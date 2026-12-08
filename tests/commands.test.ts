@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { KNOWN_COMMANDS, handleCommand } from "../src/commands.js";
 import type { BotDeps, SendFn } from "../src/context.js";
@@ -454,5 +455,29 @@ describe("/context", () => {
     expect(sent[0]).toContain("Last assistant:</b> respuesta final");
     expect(sent[0]).toContain("👤 <b>user</b>: última pregunta");
     expect(sent[0]).not.toContain("idle");
+  });
+});
+
+describe("/stage and /unstage", () => {
+  test("both commands run git and report its output", async () => {
+    const repo = join(root, "repo");
+    mkdirSync(repo, { recursive: true });
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    writeFileSync(join(repo, "new.txt"), "x\n");
+    const { deps } = harness({ sessionId: "ses_vcs", directory: repo } as any);
+    const sent: string[] = [];
+    const send: SendFn = async (html: string) => { sent.push(html); };
+
+    expect(await handleCommand(deps, 123, undefined, "/stage", send)).toBe(true);
+    expect(sent.at(-1)).toContain("Uso: /stage <path>");
+
+    expect(await handleCommand(deps, 123, undefined, "/stage new.txt", send)).toBe(true);
+    expect(sent.at(-1)).toContain("✅");
+
+    expect(await handleCommand(deps, 123, undefined, "/unstage new.txt", send)).toBe(true);
+    expect(sent.at(-1)).toContain("✅");
+
+    expect(await handleCommand(deps, 123, undefined, "/unstage", send)).toBe(true);
+    expect(sent.at(-1)).toContain("Uso: /unstage <path>");
   });
 });

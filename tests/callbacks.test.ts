@@ -778,3 +778,55 @@ describe("handleCallback", () => {
     expect(backgrounded).toEqual([cardSession.sessionId]);
   });
 });
+
+describe("model and settings callbacks", () => {
+  test("a model button resolves the target session and offers its variants", async () => {
+    const deps = makeDeps();
+    deps.store.sessionsById.set("ses_model", { sessionId: "ses_model" } as any);
+    deps.store.rememberActiveRoute(123, undefined, "ses_model");
+    deps.pendingModelByChat = new Map();
+    deps.panels.modelPanels = new Map();
+    deps.panels.modelTargetSessionByScope = new Map();
+    deps.panels.userScope = () => "123:0";
+    deps.modelListByChat = new Map([
+      ["123:0", [{ id: "m1", providerID: "p1", name: "Model 1", variants: ["low", "high"] }]],
+    ]);
+    let edited = "";
+    let editedOpts: any;
+    deps.tg.editRichMessage = async (_c: number, _m: number, html: string, opts: any) => {
+      edited = html;
+      editedOpts = opts;
+      return { message_id: 5 };
+    };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "model:0" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(edited).toContain("Model 1");
+    const data: string[] = editedOpts.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+    expect(data.some((d) => d.startsWith("variant:"))).toBe(true);
+    expect(data).toContain("modelcancel");
+  });
+
+  test("cycle:previewLines advances the value and refreshes the settings card", async () => {
+    const { SettingsStore } = await import("../src/settings.js");
+    const deps = makeDeps();
+    const settings = new SettingsStore(join(root, "settings"));
+    deps.settings = settings as any;
+    let editedOpts: any;
+    deps.tg.editRichMessage = async (_c: number, _m: number, _html: string, opts: any) => {
+      editedOpts = opts;
+      return { message_id: 5 };
+    };
+    const before = settings.get(123).previewLines;
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "cycle:previewLines" } as any;
+
+    await handleCallback(deps, cq);
+
+    const presets = [20, 40, 80, 160];
+    const expected = presets[(presets.indexOf(before) + 1) % presets.length] ?? presets[0];
+    expect(settings.get(123).previewLines).toBe(expected);
+    const labels: string[] = editedOpts.reply_markup.inline_keyboard.flat().map((b: any) => b.text);
+    expect(labels.some((text) => text.includes(String(expected)))).toBe(true);
+  });
+});

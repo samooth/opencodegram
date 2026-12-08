@@ -385,23 +385,27 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
     return `<b>📂 ${esc(view.dir || ".")}</b>\n<code>${esc(absolute)}</code>\n<i>${esc(meta)}</i>\n\n${table}`;
   }
 
+  /** One result row: open it, plus a Send button for plain files. */
+  function entryRow(entry: FileEntry, callbackIndex: number, label: string): Array<{ text: string; callback_data: string }> {
+    const row: Array<{ text: string; callback_data: string }> = [{ text: label, callback_data: `fs:e:${callbackIndex}` }];
+    if (entry.type === "file" && !entry.external) row.push({ text: "📎 Send", callback_data: `fs:d:${callbackIndex}` });
+    return row;
+  }
+
+  /** Shared ◀ / ▶ row for paged listings. */
+  function navRow(page: number, hasMore: boolean): Array<{ text: string; callback_data: string }> {
+    const nav: Array<{ text: string; callback_data: string }> = [];
+    if (page > 0) nav.push({ text: "◀ Anterior", callback_data: `fs:p:${page - 1}` });
+    if (hasMore) nav.push({ text: "Siguiente ▶", callback_data: `fs:p:${page + 1}` });
+    return nav;
+  }
+
   function listingKeyboard(view: ListingView): Array<Array<{ text: string; callback_data: string }>> {
     const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
     const start = view.page * PAGE_SIZE;
     const slice = view.entries.slice(start, start + PAGE_SIZE);
-    slice.forEach((entry, index) => {
-      const callbackIndex = start + index;
-      const label = `${entryIcon(entry)} ${entry.name}`.slice(0, 60);
-      const row = [{ text: label, callback_data: `fs:e:${callbackIndex}` }];
-      if (entry.type === "file" && !entry.external) {
-        row.push({ text: "📎 Send", callback_data: `fs:d:${callbackIndex}` });
-      }
-      keyboard.push(row);
-    });
-
-    const nav: Array<{ text: string; callback_data: string }> = [];
-    if (view.page > 0) nav.push({ text: "◀ Anterior", callback_data: `fs:p:${view.page - 1}` });
-    if (start + PAGE_SIZE < view.total) nav.push({ text: "Siguiente ▶", callback_data: `fs:p:${view.page + 1}` });
+    slice.forEach((entry, index) => keyboard.push(entryRow(entry, start + index, `${entryIcon(entry)} ${entry.name}`.slice(0, 60))));
+    const nav = navRow(view.page, start + PAGE_SIZE < view.total);
     if (nav.length) keyboard.push(nav);
 
     if (view.dir) {
@@ -451,18 +455,8 @@ export function createFileBrowser({ tg, config, getActiveSession, getSettings }:
     const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
     const start = view.page * PAGE_SIZE;
     const slice = view.entries.slice(start, start + PAGE_SIZE);
-    slice.forEach((entry, index) => {
-      const callbackIndex = start + index;
-      const label = `${entryIcon(entry)} ${entry.path}`.slice(0, 60);
-      const row = [{ text: label, callback_data: `fs:e:${callbackIndex}` }];
-      if (entry.type === "file" && !entry.external) {
-        row.push({ text: "📎 Send", callback_data: `fs:d:${callbackIndex}` });
-      }
-      keyboard.push(row);
-    });
-    const nav: Array<{ text: string; callback_data: string }> = [];
-    if (view.page > 0) nav.push({ text: "◀ Anterior", callback_data: `fs:p:${view.page - 1}` });
-    if (start + PAGE_SIZE < view.entries.length) nav.push({ text: "Siguiente ▶", callback_data: `fs:p:${view.page + 1}` });
+    slice.forEach((entry, index) => keyboard.push(entryRow(entry, start + index, `${entryIcon(entry)} ${entry.path}`.slice(0, 60))));
+    const nav = navRow(view.page, start + PAGE_SIZE < view.entries.length);
     if (nav.length) keyboard.push(nav);
     keyboard.push([
       { text: "📂 Raíz", callback_data: "fs:r" },

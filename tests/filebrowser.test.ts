@@ -201,3 +201,28 @@ describe("file browser closes viewer when there is no back target", () => {
     expect(answers.some((a) => /previous listing/i.test(String(a ?? "")))).toBe(false);
   });
 });
+
+describe("file browser keyboards", () => {
+  test("find results carry send buttons plus root and panel actions", async () => {
+    const { browser, sent } = makeBrowser();
+    await browser.showFind(100, 10, "app");
+    const btns = buttons(sent[0].opts);
+    expect(btns.some((b) => b.text === "📎 Send" && b.callback_data.startsWith("fs:d:"))).toBe(true);
+    expect(btns.some((b) => b.callback_data === "fs:r")).toBe(true);
+    expect(btns.some((b) => b.callback_data === "panel:home")).toBe(true);
+  });
+
+  test("a listing with more than one page gets previous/next navigation", async () => {
+    const { browser, sent } = makeBrowser();
+    for (let i = 0; i < 14; i++) writeFileSync(join(base, `file${i}.txt`), String(i));
+    await browser.showListing(100, 10, "");
+    const btns = buttons(sent[0].opts);
+    expect(btns.some((b) => b.text === "Siguiente ▶" && b.callback_data === "fs:p:1")).toBe(true);
+    expect(btns.some((b) => b.callback_data === "fs:p:-1")).toBe(false);
+
+    await browser.showListing(100, 10, "", { page: 1 });
+    const second = buttons(sent[1].opts);
+    expect(second.some((b) => b.text === "◀ Anterior" && b.callback_data === "fs:p:0")).toBe(true);
+    expect(second.some((b) => b.text === "Siguiente ▶")).toBe(false);
+  });
+});

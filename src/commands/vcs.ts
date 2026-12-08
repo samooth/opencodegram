@@ -106,46 +106,39 @@ export async function cmd_branches(deps: BotDeps, chatId: number, threadId: numb
   return false;
 }
 
-export async function cmd_stage(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
-  const C = ctx(deps);
-  if (text === "/stage" || text.startsWith("/stage ")) {
-    const path = text.slice(6).trim();
-    if (!path) {
-      await send("Uso: /stage <path>");
-      return true;
-    }
-    const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = sessionDirectory(s, C.config);
-    try {
-      const result = await vcs.vcsStage(directory, path);
-      await send(`✅ ${esc(result.output)}`);
-    } catch (err) {
-      await send(`❌ ${esc(String(err))}`);
-    }
+/** Shared runner for the two git-index commands (`/stage` and `/unstage`). */
+async function runStageLike(
+  deps: BotDeps,
+  chatId: number,
+  threadId: number | undefined,
+  text: string,
+  send: SendFn,
+  opts: { command: string; usage: string; run: (directory: string, path: string) => Promise<{ output: string }> },
+): Promise<boolean | void> {
+  if (text !== opts.command && !text.startsWith(opts.command + " ")) return false;
+  const path = text.slice(opts.command.length).trim();
+  if (!path) {
+    await send(opts.usage);
     return true;
   }
-  return false;
+  const C = ctx(deps);
+  const s = await C.restoreActiveSession(chatId, threadId);
+  const directory = sessionDirectory(s, C.config);
+  try {
+    const result = await opts.run(directory, path);
+    await send(`✅ ${esc(result.output)}`);
+  } catch (err) {
+    await send(`❌ ${esc(String(err))}`);
+  }
+  return true;
+}
+
+export async function cmd_stage(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
+  return runStageLike(deps, chatId, threadId, text, send, { command: "/stage", usage: "Uso: /stage <path>", run: vcs.vcsStage });
 }
 
 export async function cmd_unstage(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
-  const C = ctx(deps);
-  if (text === "/unstage" || text.startsWith("/unstage ")) {
-    const path = text.slice(8).trim();
-    if (!path) {
-      await send("Uso: /unstage <path>");
-      return true;
-    }
-    const s = await C.restoreActiveSession(chatId, threadId);
-    const directory = sessionDirectory(s, C.config);
-    try {
-      const result = await vcs.vcsUnstage(directory, path);
-      await send(`✅ ${esc(result.output)}`);
-    } catch (err) {
-      await send(`❌ ${esc(String(err))}`);
-    }
-    return true;
-  }
-  return false;
+  return runStageLike(deps, chatId, threadId, text, send, { command: "/unstage", usage: "Uso: /unstage <path>", run: vcs.vcsUnstage });
 }
 
 export async function cmd_commit(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {

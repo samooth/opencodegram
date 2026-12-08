@@ -253,20 +253,36 @@ async function handleDel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
   });
 }
 
+/**
+ * Both model pickers (`model:` and `variant:`) resolve the same context: the
+ * panel snapshot rendered in this message, then the scope, then the target
+ * session, then the active tab of the route.
+ */
+function resolveModelContext(
+  deps: BotDeps,
+  cq: TelegramCallbackQuery,
+  chatId: number,
+  threadId: number | undefined,
+  messageId: number | undefined,
+) {
+  const userId = cq.from?.id;
+  const panel = messageId !== undefined ? deps.panels.modelPanels.get(messageId) : undefined;
+  const scope = panel?.scope ?? deps.panels.userScope(chatId, threadId, userId);
+  const targetId = panel?.targetSessionId ?? deps.panels.modelTargetSessionByScope.get(scope);
+  const s = targetId ? deps.store.findSessionById(targetId) : deps.store.getActiveSession(chatId, threadId);
+  return { panel, scope, targetId, s };
+}
+
 async function handleModel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   const m = data.match(/^model:(\d+)$/);
   if (!m) return;
   const idx = parseInt(m[1], 10);
-  const userId = cq.from?.id;
   // Prefer the snapshot rendered in this very message: a shared index could
   // point to another model after a refresh or a concurrent user action.
-  const panel = messageId !== undefined ? deps.panels.modelPanels.get(messageId) : undefined;
-  const scope = panel?.scope ?? deps.panels.userScope(chatId, threadId, userId);
+  const { panel, scope, targetId, s } = resolveModelContext(deps, cq, chatId, threadId, messageId);
   type UiModel = { id: string; providerID: string; variant?: string; name?: string; variants?: Array<{ id?: string } | string> };
   const models = (panel?.list ?? deps.modelListByChat.get(scope) ?? []) as UiModel[];
   const model = models[idx];
-  const targetId = panel?.targetSessionId ?? deps.panels.modelTargetSessionByScope.get(scope);
-  const s = targetId ? deps.store.findSessionById(targetId) : deps.store.getActiveSession(chatId, threadId);
   if (!model) {
     await deps.tg.answerCallbackQuery(cq.id, "Modelo no encontrado").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
@@ -337,12 +353,8 @@ async function handleVariant(deps: BotDeps, cq: TelegramCallbackQuery, chatId: n
   const m = data.match(/^variant:(.+)$/);
   if (!m) return;
   const variantId = resolveCallbackValue("variant:", m[1]);
-  const userId = cq.from?.id;
-  const panel = messageId !== undefined ? deps.panels.modelPanels.get(messageId) : undefined;
-  const scope = panel?.scope ?? deps.panels.userScope(chatId, threadId, userId);
+  const { panel, scope, targetId, s } = resolveModelContext(deps, cq, chatId, threadId, messageId);
   const model = panel?.pendingModel ?? deps.pendingModelByChat.get(scope);
-  const targetId = panel?.targetSessionId ?? deps.panels.modelTargetSessionByScope.get(scope);
-  const s = targetId ? deps.store.findSessionById(targetId) : deps.store.getActiveSession(chatId, threadId);
   if (!model) {
     await deps.tg.answerCallbackQuery(cq.id, "No hay modelo pendiente").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
@@ -387,6 +399,40 @@ async function handleVariant(deps: BotDeps, cq: TelegramCallbackQuery, chatId: n
   } catch (err) {
     await deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`);
   }
+}
+
+/** Refresh the settings panel in place after a setting changed. */
+async function refreshSettingsPanel(
+  deps: BotDeps,
+  chatId: number,
+  threadId: number | undefined,
+  messageId: number | undefined,
+  settings: ChatSettings,
+): Promise<void> {
+  if (messageId === undefined) return;
+  await deps.tg
+    .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
+      ...threadOpts(threadId),
+      reply_markup: { inline_keyboard: settingsKeyboard(settings) },
+    })
+    .catch((err) => console.warn("[callbacks]", err?.message ?? err));
+}
+
+/** Advance a numeric setting through its presets, announce it and repaint the panel. */
+async function cycleSetting(
+  deps: BotDeps,
+  cq: TelegramCallbackQuery,
+  chatId: number,
+  threadId: number | undefined,
+  messageId: number | undefined,
+  key: "previewLines" | "resourceHistory",
+  presets: number[],
+): Promise<void> {
+  const current = deps.settings.get(chatId)[key];
+  const next = presets[(presets.indexOf(current) + 1) % presets.length] ?? presets[0];
+  const settings = deps.settings.set(chatId, key, next);
+  await deps.tg.answerCallbackQuery(cq.id, `${LABELS[key]} → ${next}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  await refreshSettingsPanel(deps, chatId, threadId, messageId, settings);
 }
 
 async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
@@ -455,52 +501,18 @@ async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
   }
 
   await deps.tg.answerCallbackQuery(cq.id, `${LABELS[key]} → ${String(parsedValue)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  if (messageId !== undefined) {
-    await deps.tg
-      .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
-        ...threadOpts(threadId),
-        reply_markup: { inline_keyboard: settingsKeyboard(settings) },
-      })
-      .catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  }
+  await refreshSettingsPanel(deps, chatId, threadId, messageId, settings);
 }
 
 async function handleCycle(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   if (!data.startsWith("cycle:")) return;
   const key = data.slice(6);
-  if (key === "previewLines") {
-    const presets = [20, 40, 80, 160];
-    const current = deps.settings.get(chatId).previewLines;
-    const next = presets[(presets.indexOf(current) + 1) % presets.length] ?? presets[0];
-    const settings = deps.settings.set(chatId, "previewLines", next);
-    await deps.tg.answerCallbackQuery(cq.id, `${LABELS.previewLines} → ${next}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    if (messageId !== undefined) {
-      await deps.tg
-        .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
-          ...threadOpts(threadId),
-          reply_markup: { inline_keyboard: settingsKeyboard(settings) },
-        })
-        .catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    }
+  const presets = key === "previewLines" ? [20, 40, 80, 160] : key === "resourceHistory" ? [6, 12, 24] : undefined;
+  if (!presets) {
+    await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
-  if (key === "resourceHistory") {
-    const presets = [6, 12, 24];
-    const current = deps.settings.get(chatId).resourceHistory;
-    const next = presets[(presets.indexOf(current) + 1) % presets.length] ?? presets[0];
-    const settings = deps.settings.set(chatId, "resourceHistory", next);
-    await deps.tg.answerCallbackQuery(cq.id, `${LABELS.resourceHistory} → ${next}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    if (messageId !== undefined) {
-      await deps.tg
-        .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
-          ...threadOpts(threadId),
-          reply_markup: { inline_keyboard: settingsKeyboard(settings) },
-        })
-        .catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    }
-    return;
-  }
-  await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  await cycleSetting(deps, cq, chatId, threadId, messageId, key as "previewLines" | "resourceHistory", presets);
 }
 
 /** P1.6: apply a named style bundle from /settings and persist it per chat. */
@@ -525,14 +537,7 @@ async function handlePreset(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
     void deps.status.publishCard(chatId, active).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   }
   await deps.tg.answerCallbackQuery(cq.id, `🎛 Estilo: ${PRESET_LABELS[preset]}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  if (messageId !== undefined) {
-    await deps.tg
-      .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
-        ...threadOpts(threadId),
-        reply_markup: { inline_keyboard: settingsKeyboard(settings) },
-      })
-      .catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  }
+  await refreshSettingsPanel(deps, chatId, threadId, messageId, settings);
 }
 
 /** Granular per-thread permissions: toggle read-only. */

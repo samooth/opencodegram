@@ -54,7 +54,7 @@ action is reachable from a button, so typing slash commands is optional.
 - **Live answer** — a collapsible 💬 Respuesta section accumulates every
   streamed answer of the turn below the virtual shell; the state icon sits next
   to the prompt and telemetry/tool stats stay at the very bottom.
-- **Tests** — 594 Bun tests across 54 files + TypeScript typecheck + build.
+- **Tests** — 599 Bun tests across 54 files + TypeScript typecheck + build.
 
 ## Quick start
 
