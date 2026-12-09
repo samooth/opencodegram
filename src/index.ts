@@ -154,6 +154,7 @@ async function main() {
     config,
     getActiveSession: store.getActiveSession,
     getActiveSessions: store.getActiveSessions,
+    getActiveSessionsForChat: store.getActiveSessionsForChat,
     restoreActiveSession: sessions.restoreActiveSession,
     findSessionById: store.findSessionById,
     getLastCot: (sid) => store.getCotBuffer(sid),

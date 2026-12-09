@@ -13,7 +13,7 @@ import type { OpenCodeBridge } from "./opencode.js";
 import type { TelegramClient } from "./telegram.js";
 import type { ChatSession } from "./types.js";
 import type { MetricsStore } from "./metrics.js";
-import { clampText, esc, projectLabel, sessionDirectoryOrNull, sessionHeader, shortSessionId, threadOpts } from "./util.js";
+import { clampText, esc, projectLabel, sessionDirectoryOrNull, sessionDisplayName, sessionHeader, shortSessionId, threadOpts } from "./util.js";
 import { formatBytes } from "./files/index.js";
 import { BOT_COMMANDS } from "./botcommands.js";
 import { isDangerousCommand } from "./dangerous.js";
@@ -27,6 +27,8 @@ export type PanelsDeps = {
   config: Config;
   getActiveSession: (chatId: number, threadId?: number) => ChatSession | undefined;
   getActiveSessions?: (chatId: number, threadId?: number) => ChatSession[];
+  /** Active sessions of every topic of one chat (the /status router). */
+  getActiveSessionsForChat?: (chatId: number, threadId?: number) => Array<{ sessionId: string; threadId?: number; session?: ChatSession; current?: boolean }>;
   restoreActiveSession?: (chatId: number, threadId?: number) => Promise<ChatSession | undefined>;
   findSessionById?: (sessionId: string) => ChatSession | undefined;
   getLastCot?: (sessionId: string) => string | undefined;
@@ -41,7 +43,7 @@ export type PanelsDeps = {
 
 export type Panels = ReturnType<typeof createPanels>;
 
-export function createPanels({ tg, oc, config, getActiveSession, getActiveSessions, restoreActiveSession, findSessionById, modelListByChat, routeKey, chatBySession, deliveryBySession, getSessionStatus, metrics, rememberMessageSession }: PanelsDeps) {
+export function createPanels({ tg, oc, config, getActiveSession, getActiveSessions, getActiveSessionsForChat, restoreActiveSession, findSessionById, modelListByChat, routeKey, chatBySession, deliveryBySession, getSessionStatus, metrics, rememberMessageSession }: PanelsDeps) {
   /** CPU/load/memory/GPU indicators shared by status, panel and ops cards. */
   const hostInfo = () => {
     const cpuCount = os.cpus().length;
@@ -420,72 +422,68 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       Promise.race([p, new Promise<T | null>((resolve) => setTimeout(() => resolve(null), ms))]);
     let s = getActiveSession(chatId, threadId);
     if (!s && restoreActiveSession) s = await withTimeout(restoreActiveSession(chatId, threadId), 2500) ?? undefined;
-    dtrace("panel", "status.restored", { hasSession: !!s, sessionId: s?.sessionId });
-    const [ocInfo, sessionCount, sessionDetail] = await Promise.all([
+    const [ocInfo, sessionCount] = await Promise.all([
       withTimeout(oc.serverInfo().catch(() => null), 3000),
       withTimeout(oc.listSessionsCached().then((list) => list.length).catch(() => 0), 3000),
-      s?.sessionId ? withTimeout(oc.client.session.get({ sessionID: s.sessionId }).catch(() => null), 3000) : Promise.resolve(null),
     ]);
     const { cpuCount, load, totalMem, freeMem, gpu } = hostInfo();
     const botUptime = botUptimeText();
-    let title = s?.sessionId ? "(loading…)" : "none";
-    let modelLine = "—";
-    let directory = sessionDirectoryOrNull(s, config) ?? "—";
-    let tokensLine = "—";
-    let costLine = "—";
-    let updatedLine = "—";
-    let turnLine = s?.statusMessageId ? "⏳ active" : "✅ idle";
-    if (s?.sessionId) {
-      if (sessionDetail) {
-        const session = sessionDetail as { title?: string; model?: { id?: string; providerID?: string; variant?: string }; location?: { directory?: string }; directory?: string; tokens?: Record<string, unknown>; cost?: number; time?: { updated?: number } };
-        title = session?.title ?? s.sessionId;
-        const model = session?.model ?? s.model;
-        modelLine = model ? `${esc(model.providerID ?? "")}/${esc(model.id ?? "")}${model.variant ? " (" + esc(model.variant) + ")" : ""}` : "—";
-        directory = session?.location?.directory ?? session?.directory ?? directory;
-        const tokens = (session?.tokens ?? {}) as Record<string, any>;
-        tokensLine = `in ${(tokens.input ?? 0).toLocaleString()} · out ${(tokens.output ?? 0).toLocaleString()} · reasoning ${(tokens.reasoning ?? 0).toLocaleString()}`;
-        costLine = (session?.cost ?? 0).toFixed(4);
-        if (session?.time?.updated) updatedLine = `<tg-time unix="${Math.floor(session.time.updated / 1000)}" format="wDT">${new Date(session.time.updated).toISOString().slice(0, 16).replace("T", " ")}</tg-time>`;
-      } else {
-        title = s.sessionId;
-        if (s.model) modelLine = `${esc(s.model.providerID)}/${esc(s.model.id)}${s.model.variant ? " (" + esc(s.model.variant) + ")" : ""}`;
-      }
-    }
+    const entries = getActiveSessionsForChat?.(chatId, threadId) ?? [];
 
-    // Build entries as label/value pairs: each line becomes its own <p> so the
-    // panel has real line breaks in Telegram (bare newlines get collapsed).
-    const pairs: Array<[string, string]> = [
-      ["Session", `<code>${esc(s?.sessionId ?? "none")}</code>`],
-      ...(s?.sessionId ? [
-        ["Title", esc(title)] as [string, string],
-        ["Model", modelLine] as [string, string],
-        ["Directory", `<code>${esc(directory)}</code>`] as [string, string],
-        ["Tokens", tokensLine] as [string, string],
-        ["Cost", costLine] as [string, string],
-        ["Updated", updatedLine] as [string, string],
-        ["Turn", turnLine] as [string, string],
-      ] : []),
-      ["Bot", `uptime ${botUptime} · pid ${process.pid} · updates ${metrics.get("updates")}`],
-      ...(metrics.lastError ? [["Last error", `${esc(metrics.lastError.message)} (${new Date(metrics.lastError.time).toISOString().slice(11, 19)})`] as [string, string]] : []),
-      ...(ocInfo ? [["OpenCode", `v${esc((ocInfo as { version?: string }).version ?? "")} · pid ${(ocInfo as { pid?: number }).pid ?? ""} · sessions ${sessionCount}`] as [string, string]] : []),
-      ["Host", `CPU: ${cpuCount} cores · Load: ${esc(load)} · Mem: ${freeMem}/${totalMem} GB`],
-      ...(gpu ? [["GPU", gpu] as [string, string]] : []),
-      ["Agent bus", busPluginInstalled()
-        ? `✅ instalado · ${s?.toolCallDetails.filter((d) => isBusToolName(d.name)).length ?? 0} tools este turno`
-        : "—"],
+    /** A session with a turn in flight (busy/retry status or an unfinished card). */
+    const working = (entry: { sessionId: string; session?: ChatSession }): boolean => {
+      const status = getSessionStatus?.(entry.sessionId);
+      if (status === "busy" || status === "retry") return true;
+      const sess = entry.session;
+      return !!sess?.statusMessageId && !sess.statusFinished && !sess.stopped;
+    };
+    const stateIcon = (entry: { sessionId: string; session?: ChatSession }): string => {
+      const sess = entry.session;
+      if (sess?.stopped) return "⏹";
+      if (sess?.detached) return "🔀";
+      const status = getSessionStatus?.(entry.sessionId);
+      if (status === "busy") return "⏳";
+      if (status === "retry") return "🔁";
+      return working(entry) ? "⏳" : "💤";
+    };
+
+    const rows = entries.slice(0, 8).map((entry) => {
+      const sess = entry.session;
+      const title = sess ? esc(sessionDisplayName(sess)) : `<code>${esc(entry.sessionId.slice(0, 16))}</code>`;
+      const model = sess?.model ? `<code>${esc(sess.model.providerID ?? "")}/${esc(sess.model.id ?? "")}</code>` : "—";
+      const where = entry.threadId !== undefined ? `topic ${entry.threadId}` : "principal";
+      const mark = entry.current ? " · <b>✓ aquí</b>" : "";
+      return `<p>${stateIcon(entry)} <b>${title}</b> · ${model} · <i>${where}</i> · <code>ID: ${shortSessionId(entry.sessionId)}</code>${mark}</p>`;
+    });
+    const noneLine = entries.length ? "" : "<p><i>No hay sesiones activas en este chat. Usa ➕ Nueva o 📂 Sesiones.</i></p>";
+    const systemParts = [
+      ocInfo ? `OpenCode v${esc((ocInfo as { version?: string }).version ?? "")}` : "OpenCode sin respuesta",
+      `sessions ${sessionCount}`,
+      `bot ${botUptime}`,
+      `CPU ${cpuCount} · load ${esc(load)} · mem ${freeMem}/${totalMem} GB`,
+      ...(gpu ? [`GPU ${esc(gpu)}`] : []),
+      `bus ${busPluginInstalled() ? "✅" : "—"}`,
     ];
-    const unreachable = !ocInfo && s?.sessionId;
-    const linesHtml = pairs.map(([k, v]) => `<p><b>${esc(k)}</b>: ${v}</p>`).join("\n");
-    const text = `<h3>📊 Status</h3>${unreachable ? "\n<p><i>⚠️ OpenCode no responde en este momento (reintentando). Mostrando datos en caché.</i></p>" : ""}\n${linesHtml}`;
+    const lastError = metrics.lastError
+      ? `\n<p><i>⚠️ Último error: ${esc(metrics.lastError.message)} (${new Date(metrics.lastError.time).toISOString().slice(11, 19)})</i></p>`
+      : "";
+    const text = `<h3>📊 Sesiones activas</h3>\n${rows.join("\n")}${noneLine}\n<hr/>\n<p><i>${systemParts.join(" · ")}</i></p>${lastError}`;
+
+    // Router: each listed session can be brought into this topic, opened or
+    // stopped without leaving the card.
     const keyboard: InlineKeyboard = [];
-    if (s?.sessionId) keyboard.push([{ text: "🔗 Conectar", callback_data: `connect:${s.sessionId}` }]);
-    if (s?.statusMessageId) keyboard.push([{ text: "⏹ Detener", callback_data: "panel:stop" }]);
-    keyboard.push([
-      { text: "🧠 Modelos", callback_data: s?.sessionId ? `panel:ms:${s.sessionId}` : "panel:models" },
-      { text: "📂 Sesiones", callback_data: "panel:sessions" },
-    ]);
+    for (const entry of entries.slice(0, 8)) {
+      const label = (entry.session ? sessionDisplayName(entry.session) : entry.sessionId.slice(0, 10)).slice(0, 18);
+      const row: InlineButton[] = [];
+      if (!entry.current) row.push({ text: `▶ ${label}`, callback_data: `use:${entry.sessionId}` });
+      row.push({ text: `📄 ${label}`, callback_data: `connect:${entry.sessionId}` });
+      keyboard.push(row);
+      if (working(entry)) keyboard.push([{ text: `⏹ Parar ${label}`, callback_data: `sstop:${entry.sessionId}` }]);
+    }
+    keyboard.push([{ text: "📂 Todas", callback_data: "panel:sessions" }, { text: "➕ Nueva", callback_data: "panel:new" }]);
     keyboard.push([{ text: "🔄 Actualizar", callback_data: "panel:status" }, { text: "🏠 Panel", callback_data: "panel:home" }]);
-    dtrace("panel", "status.send", { chatId, threadId, messageId, htmlLen: text.length, plain: chatId > 0 });
+
+    dtrace("panel", "status.send", { chatId, threadId, messageId, htmlLen: text.length, sessions: entries.length });
     const sentId = await sendOrEditRich(chatId, messageId, text, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } }, s?.sessionId);
     dtrace("panel", "status.sent", { chatId, messageId, sentId });
   }

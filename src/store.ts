@@ -32,6 +32,9 @@ export type EditDetail = { id: string; name: string; input?: string; output?: st
  */
 export type DeliveryTarget = { chatId: number; threadId?: number };
 
+/** A session listed by the /status router: its route, object and whether it is the tab's active one. */
+export type ActiveRouteSession = { sessionId: string; threadId?: number; session?: ChatSession; current: boolean };
+
 /** Maximum number of remembered message→session mappings kept on disk. */
 const MAX_MESSAGE_MAPPINGS = 4000;
 
@@ -335,6 +338,37 @@ export class SessionStore {
     const legacy = threadId !== undefined ? this.sessionsByThread.get(key) : this.sessionsByChat.get(chatId);
     if (legacy) ids.add(legacy.sessionId);
     return [...ids].map((id) => this.sessionsById.get(id)).filter((s): s is ChatSession => !!s);
+  };
+
+  /**
+   * Every session bound to a route of this chat (all its topics), for the
+   * /status router. `current` marks the session active in the route where the
+   * card was opened; the rest are reachable from here and can be routed in.
+   */
+  getActiveSessionsForChat = (chatId: number, threadId?: number): ActiveRouteSession[] => {
+    const prefix = `${chatId}:`;
+    const currentId = this.activeSessionByRoute.get(this.routeKey(chatId, threadId));
+    const byId = new Map<string, ActiveRouteSession>();
+    const add = (sessionId: string, route: string): void => {
+      const tid = Number(route.slice(prefix.length)) || undefined;
+      const existing = byId.get(sessionId);
+      if (existing) {
+        if (existing.threadId === undefined && tid !== undefined) existing.threadId = tid;
+        return;
+      }
+      byId.set(sessionId, { sessionId, threadId: tid, session: this.sessionsById.get(sessionId), current: sessionId === currentId });
+    };
+    for (const [key, sid] of this.activeSessionByRoute) if (key.startsWith(prefix)) add(sid, key);
+    for (const [key, ids] of this.activeSessionsByRoute) if (key.startsWith(prefix)) for (const sid of ids) add(sid, key);
+    const lastAt = (sid: string): number => {
+      let at = 0;
+      for (const [key, value] of this.lastInteractedSessionByRoute) {
+        if (key.startsWith(prefix) && value.sessionId === sid) at = Math.max(at, value.at);
+      }
+      return at;
+    };
+    // Current tab first, then most recently used.
+    return [...byId.values()].sort((a, b) => Number(b.current) - Number(a.current) || lastAt(b.sessionId) - lastAt(a.sessionId));
   };
 
   rememberMessageSession = (chatId: number, messageId: number, sessionId: string) => {

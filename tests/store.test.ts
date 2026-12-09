@@ -389,3 +389,29 @@ describe("beginTurn", () => {
     expect(store.beginTurn(s2)).toBe(3);
   });
 });
+
+describe("active sessions per chat", () => {
+  test("lists every active session of the chat across topics and flags the current one", () => {
+    const store = new SessionStore(dataDir);
+    store.sessionsById.set("ses_a", makeSession("ses_a", 10));
+    store.sessionsById.set("ses_b", makeSession("ses_b"));
+    store.sessionsById.set("ses_c", makeSession("ses_c", 11));
+    store.sessionsById.set("ses_other", makeSession("ses_other", 10));
+    store.rememberActiveRoute(100, 10, "ses_a");
+    store.rememberActiveRoute(100, undefined, "ses_b");
+    store.rememberActiveRoute(100, 11, "ses_c");
+    store.rememberActiveRoute(-200, 10, "ses_other");
+    // Extra tab of the same group topic (multi-session group route).
+    store.activeSessionsByRoute.get("100:11")?.add("ses_d");
+    store.sessionsById.set("ses_d", makeSession("ses_d", 11));
+
+    const list = store.getActiveSessionsForChat(100, 10);
+
+    expect(list.map((entry) => entry.sessionId).sort()).toEqual(["ses_a", "ses_b", "ses_c", "ses_d"]);
+    expect(list.find((entry) => entry.sessionId === "ses_a")).toMatchObject({ threadId: 10, current: true });
+    expect(list.find((entry) => entry.sessionId === "ses_b")).toMatchObject({ current: false });
+    expect(list.find((entry) => entry.sessionId === "ses_d")).toMatchObject({ threadId: 11 });
+    // Sessions of another chat never leak in.
+    expect(list.some((entry) => entry.sessionId === "ses_other")).toBe(false);
+  });
+});

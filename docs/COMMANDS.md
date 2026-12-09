@@ -2,7 +2,9 @@
 
 ## Sessions
 
-- `/start`, `/help`, `/status`, `/session` — panel and active session.
+- `/start`, `/help` — panel.
+- `/status`, `/session` — active-sessions card for this chat: route a session into
+  this topic, open its card or stop its turn from the buttons.
 - `/sessions [page]` — list and switch sessions.
 - `/use [session_id]` — switch by ID; without ID shows the list.
 - `/target` — show a card of active sessions in this chat/topic; tap one to send

@@ -39,10 +39,12 @@ function makeDeps(sessions: any[] = []) {
     config,
     getActiveSession: store.getActiveSession,
     getActiveSessions: store.getActiveSessions,
+    getActiveSessionsForChat: store.getActiveSessionsForChat,
     modelListByChat,
     routeKey: store.routeKey,
     chatBySession: store.chatBySession,
     deliveryBySession: store.deliveryBySession,
+    getSessionStatus: (sid: string) => store.getSessionStatus(sid),
     metrics: { inc: () => {}, recordError: () => {} } as any,
   });
   return { panels, store, sent };
@@ -151,5 +153,39 @@ describe("callback payloads", () => {
         }
       }
     }
+  });
+});
+
+describe("status card as a session router", () => {
+  test("lists this chat's active sessions with use/card/stop buttons", async () => {
+    const { panels, store, sent } = makeDeps();
+    store.sessionsById.set("ses_a", {
+      sessionId: "ses_a", topicTitle: "Alpha", directory: "/repos/alpha",
+      model: { id: "m1", providerID: "p" }, statusMessageId: 99, statusFinished: false,
+    } as any);
+    store.sessionsById.set("ses_b", {
+      sessionId: "ses_b", topicTitle: "Beta", directory: "/repos/beta",
+      model: { id: "m2", providerID: "p" },
+    } as any);
+    store.rememberActiveRoute(123, 10, "ses_a");
+    store.rememberActiveRoute(123, undefined, "ses_b");
+    store.setSessionStatus("ses_a", "busy");
+
+    await panels.showStatus(123, 10);
+
+    const html = String(sent[0][1]);
+    const buttons = sent[0][2].reply_markup.inline_keyboard.flat();
+    const data = buttons.map((b: any) => b.callback_data);
+    expect(html).toContain("Sesiones activas");
+    expect(html).toContain("Alpha");
+    expect(html).toContain("Beta");
+    expect(html).toContain("✓");
+    // Route any listed session into this topic, open its card or stop it.
+    expect(data).toContain("use:ses_b");
+    expect(data).toContain("connect:ses_a");
+    expect(data).toContain("sstop:ses_a");
+    // The idle session has nothing to stop.
+    expect(data).not.toContain("sstop:ses_b");
+    expect(data).toContain("panel:sessions");
   });
 });

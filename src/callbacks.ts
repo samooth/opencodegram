@@ -5,6 +5,7 @@ import { setLocale, t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
 import { isRouteAdmin } from "./commands/shared.js";
 import type { InlineKeyboard } from "./apitypes.js";
+import type { ChatSession } from "./types.js";
 import type { BotDeps } from "./context.js";
 import { fileErrorMessage } from "./files/index.js";
 import { renderForm, formKeyboard } from "./formui.js";
@@ -48,6 +49,7 @@ export const PREFIXES = [
   "stats:",
   "settings:",
   "use:",
+  "sstop:",
   "target:",
   "spick:",
   "del:",
@@ -681,6 +683,35 @@ async function handleDb(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number
   }
 }
 
+/**
+ * Stop one session's turn: cancel its timers and auto-retry, interrupt it in
+ * OpenCode and close the card like a normal finish (idempotent, so a later
+ * step.ended is harmless).
+ */
+async function stopSessionTarget(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, s: ChatSession): Promise<void> {
+  const { tg, oc } = deps;
+  s.stopped = true;
+  if (s.statusTimer) {
+    clearInterval(s.statusTimer);
+    s.statusTimer = undefined;
+  }
+  if (s.deltaFlushTimer) {
+    clearTimeout(s.deltaFlushTimer);
+    s.deltaFlushTimer = undefined;
+  }
+  cancelAutoRetry(s.sessionId);
+  await oc.interrupt(s.sessionId).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  await tg.answerCallbackQuery(cq.id, "Detenido").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  const hadCard = Boolean(s.transcriptMessageId || s.statusMessageId);
+  await deps.status.finishStatus(chatId, s).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  // Only a chat with no card at all gets a short confirmation; the card itself
+  // already reports the stopped state.
+  if (!hadCard) {
+    const stoppedMsg = await tg.sendRichMessage(chatId, "⏹ detenido", threadOpts(threadId)).catch(() => undefined);
+    if (stoppedMsg?.message_id) deps.store.rememberMessageSession(chatId, stoppedMsg.message_id, s.sessionId);
+  }
+}
+
 async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   const { tg, panels, sessions, files, oc, store, settings } = deps;
   // The pinned dashboard (M1) must not be replaced by panel views.
@@ -832,29 +863,7 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
       await tg.answerCallbackQuery(cq.id, "No hay sesión activa").catch((err) => console.warn("[callbacks]", err?.message ?? err));
       return;
     }
-    s.stopped = true;
-    if (s.statusTimer) {
-      clearInterval(s.statusTimer);
-      s.statusTimer = undefined;
-    }
-    if (s.deltaFlushTimer) {
-      clearTimeout(s.deltaFlushTimer);
-      s.deltaFlushTimer = undefined;
-    }
-    cancelAutoRetry(s.sessionId);
-    await oc.interrupt(s.sessionId).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    await tg.answerCallbackQuery(cq.id, "Detenido").catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    // Close the turn like a normal finish: the card drops the Stop button and
-    // keeps its transcript, and renders "⏹ Detenido" instead of "✅ Listo".
-    // finishStatus is idempotent, so a later step.ended is harmless.
-    const hadCard = Boolean(s.transcriptMessageId || s.statusMessageId);
-    await deps.status.finishStatus(chatId, s).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    // Only chat with no card at all gets a short confirmation; the card itself
-    // already reports the stopped state.
-    if (!hadCard) {
-      const stoppedMsg = await tg.sendRichMessage(chatId, "⏹ detenido", threadOpts(threadId)).catch(() => undefined);
-      if (stoppedMsg?.message_id) store.rememberMessageSession(chatId, stoppedMsg.message_id, s.sessionId);
-    }
+    await stopSessionTarget(deps, cq, chatId, threadId, s);
     return;
   }
 }
@@ -1175,6 +1184,15 @@ export const CALLBACK_DISPATCH: Record<string, CallbackHandler> = {
     if (messageId !== undefined) await deps.tg.deleteMessage(chatId, messageId).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     await showSessionPicker(deps, chatId, threadId, page);
   },
+  "sstop:": async (deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, _messageId: number | undefined, data: string) => {
+    const sessionId = data.slice("sstop:".length);
+    const s = deps.store.findSessionById(sessionId);
+    if (!s) {
+      await deps.tg.answerCallbackQuery(cq.id, "Sesión no disponible").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+      return;
+    }
+    await stopSessionTarget(deps, cq, chatId, threadId, s);
+  },
   "use:": async (deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) => {
     const m = data.match(/^use:(.+)$/);
     if (!m) return;
@@ -1344,7 +1362,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   // can turn read-only off again (and manage permissions) from the same card.
   if (!admin && deps.permissions?.isReadOnly(routeKey)) {
     const mutating = [
-      "panel:stop", "panel:bg", "panel:new", "retry:", "runcmd:", "botcmd:", "cmd:", "set:", "cycle:", "preset:",
+      "panel:stop", "sstop:", "panel:bg", "panel:new", "retry:", "runcmd:", "botcmd:", "cmd:", "set:", "cycle:", "preset:",
       "model:", "agent:", "variant:", "use:", "target:", "del:", "delsessions:", "delconfirm:",
       "connect:", "mcp:", "stage:", "unstage:", "commit:", "branch:", "worktree:", "vcs:", "perm:",
       "permui:", "permthread:", "formreply:", "edit:", "edits:", "spick:",

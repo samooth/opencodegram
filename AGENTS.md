@@ -116,7 +116,7 @@ Main modules:
 | `transcriptmanager.ts` | Session card (M2): publish, pagination, compact/reading views, turn navigation, refloat/recovery |
 | `resources.ts` | CPU/GPU/RAM/VRAM/temp indicators |
 | `events.ts` | OpenCode event stream to Telegram, artifacts, retries, final-answer delivery |
-| `panels.ts` | Panel, sessions, models and commands views |
+| `panels.ts` | Panel, sessions, models and commands views; `/status` active-sessions router |
 | `callbacks.ts` | Inline buttons, settings/profiles and permission decisions |
 | `callback-data.ts` | 64-byte `callback_data` payload packing with short-lived opaque refs |
 | `commands.ts` | Re-export of `commands/*` handlers and `KNOWN_COMMANDS` |
@@ -199,7 +199,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (598 tests across 54 files):
+`bun test` covers (601 tests across 54 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to

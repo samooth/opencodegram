@@ -830,3 +830,24 @@ describe("model and settings callbacks", () => {
     expect(labels.some((text) => text.includes(String(expected)))).toBe(true);
   });
 });
+
+describe("per-session stop from the status router", () => {
+  test("sstop: stops only the targeted session, not the active tab", async () => {
+    const deps = makeDeps();
+    const interrupted: string[] = [];
+    deps.oc.interrupt = async (sid: string) => { interrupted.push(sid); };
+    const finished: string[] = [];
+    deps.status.finishStatus = async (_chatId: number, s: any) => { finished.push(s.sessionId); };
+    deps.store.sessionsById.set("ses_target", { sessionId: "ses_target", stopped: false } as any);
+    deps.store.sessionsById.set("ses_active", { sessionId: "ses_active", stopped: false } as any);
+    deps.store.rememberActiveRoute(123, undefined, "ses_active");
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "sstop:ses_target" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(interrupted).toEqual(["ses_target"]);
+    expect(finished).toEqual(["ses_target"]);
+    expect(deps.store.sessionsById.get("ses_target")!.stopped).toBe(true);
+    expect(deps.store.sessionsById.get("ses_active")!.stopped).toBe(false);
+  });
+});
