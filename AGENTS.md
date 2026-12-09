@@ -60,8 +60,33 @@ temporales pequeños y límpialos al terminar.
 - `WEB_APP_URL` (optional public URL used by `/web` in private chats)
 - `WEBHOOK_MODE`, `WEBHOOK_URL`, `WEBHOOK_SECRET`, `WEBHOOK_PORT`, `WEBHOOK_PATH`
   (optional webhook mode; long polling remains the default)
+- Aliases accepted by `config.ts` for the repositories folder:
+  `REPOS_DIR`, `REPOSITORIES_DIRECTORY`, `REPOSITORIES_DIR`, `PROJECTS_DIRECTORY`,
+  `PROJECTS_DIR`, `OPENCODE_REPOS_DIRECTORY`, `OPENCODE_REPOS_DIR` (first one set
+  wins, in that order).
+- Reserved but not consumed by any code yet (validated in `config.ts` only):
+  `PILOT_PROJECT`, `AGENT_BACKEND` (`opencode|opencodex`, default `opencode`)
+  and `OPENCODEX_BASE_URL`.
+- `LOG_LEVEL` (`trace|debug|info|warn|error`, default `info`), `DEBUG`
+  (comma-separated categories for `logger.debug`).
+- Rate limits and retries: `AUTO_RETRY_ENABLED` (default `true`),
+  `AUTO_RETRY_MAX_ATTEMPTS` (3), `AUTO_RETRY_MAX_AGE_MS` (30 min),
+  `RETRY_BACKOFF_BASE_MS` (60 s), `RETRY_BACKOFF_MAX_MS` (15 min),
+  `RETRY_BACKOFF_FACTOR` (2), `USER_RATE_LIMIT_ENABLED` (default `false`),
+  `USER_RATE_LIMIT_PER_MINUTE` (30).
+- Timeouts and TTLs: `FORM_TTL_MS` (30 min), `PERMISSION_TTL_MS` (5 min).
+- Disk guard and cleanup: `DISK_GUARD_MIN_FREE_MB` (2048), `DISK_GUARD_PATH`
+  (default cwd), `AUTO_CLEANUP_DAYS` (0 = disabled).
+- Voice notes: `VOICE_TRANSCRIBER`, `VOICE_TRANSCRIBER_ARGS`,
+  `VOICE_TRANSCRIPTION_LANGUAGE`, `VOICE_TRANSCRIPTION_TIMEOUT_MS` (120 s),
+  `VOICE_ATTACH_AUDIO` (default `false`), `WHISPER_DAEMON_URL` (persistent daemon
+  with SSE streaming; falls back to the CLI).
+- `SESSION_TRACE_ENABLED` (default `false`; opt-in prompt-flow breadcrumbs in
+  `data/sessions.log`, see the breadcrumb protocol below).
 
 OpenCode 2.4.5 runs locally. The daemon reads `.env` automatically under Bun.
+The bot's own package version lives in `package.json` (`0.8.2`), tagged as
+`v0.8.2`; OpenCode's version is independent of it.
 
 ## Architecture
 
@@ -83,7 +108,7 @@ Main modules:
 | `status-render.ts` | Pure rendering helpers for the status card (live strip, tools, diffs) |
 | `activity.ts` | Per-turn activity blocks (thoughts, reads, shells, forms) with expandable summaries; no loose counter row |
 | `todos.ts` | TODO checklist types and rich-HTML rendering |
-| `apitypes.ts` | Shared structural types for OpenCode/Telegram payloads (no `any` in src) |
+| `apitypes.ts` | Shared structural types for OpenCode/Telegram payloads (typed `unknown` instead of `any`; only 3 `as any` casts remain, on synthetic event payloads and the widget query union) |
 | `dangerous.ts` | Shared list of commands requiring confirmation |
 | `whisper_daemon.py` | Optional persistent Whisper transcription daemon (SSE streaming) |
 | `dashboard.ts` | Pinned dashboard (M1) in unified mode: controls, model, resources, tool stats |
