@@ -16,7 +16,7 @@ variable "PLAYWRIGHT_MCP_VERSION" { default = "0.0.85" }
 
 variable "IMAGE" { default = "opencodegram-opencode" }
 # Release version baked into image tags (keep in sync with package.json).
-variable "VERSION" { default = "0.8.3" }
+variable "VERSION" { default = "0.8.4" }
 
 group "default" { targets = ["minimal"] }
 group "all" { targets = ["minimal", "webdev", "zig", "go", "rust", "full"] }
