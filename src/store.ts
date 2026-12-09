@@ -341,12 +341,14 @@ export class SessionStore {
   };
 
   /**
-   * Every session bound to a route of this chat (all its topics), for the
-   * /status router. `current` marks the session active in the route where the
-   * card was opened; the rest are reachable from here and can be routed in.
+   * Sessions shown by the /status router. In private chats, every route of the
+   * chat; in groups, ONLY the route of the given topic (a topic never falls
+   * back to another tab). `current` marks the route's active session.
    */
   getActiveSessionsForChat = (chatId: number, threadId?: number): ActiveRouteSession[] => {
     const prefix = `${chatId}:`;
+    const onlyRoute = chatId < 0 ? this.routeKey(chatId, threadId) : undefined;
+    const inScope = (key: string): boolean => key.startsWith(prefix) && (onlyRoute === undefined || key === onlyRoute);
     const currentId = this.activeSessionByRoute.get(this.routeKey(chatId, threadId));
     const byId = new Map<string, ActiveRouteSession>();
     const add = (sessionId: string, route: string): void => {
@@ -358,8 +360,8 @@ export class SessionStore {
       }
       byId.set(sessionId, { sessionId, threadId: tid, session: this.sessionsById.get(sessionId), current: sessionId === currentId });
     };
-    for (const [key, sid] of this.activeSessionByRoute) if (key.startsWith(prefix)) add(sid, key);
-    for (const [key, ids] of this.activeSessionsByRoute) if (key.startsWith(prefix)) for (const sid of ids) add(sid, key);
+    for (const [key, sid] of this.activeSessionByRoute) if (inScope(key)) add(sid, key);
+    for (const [key, ids] of this.activeSessionsByRoute) if (inScope(key)) for (const sid of ids) add(sid, key);
     const lastAt = (sid: string): number => {
       let at = 0;
       for (const [key, value] of this.lastInteractedSessionByRoute) {

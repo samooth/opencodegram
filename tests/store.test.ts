@@ -415,3 +415,23 @@ describe("active sessions per chat", () => {
     expect(list.some((entry) => entry.sessionId === "ses_other")).toBe(false);
   });
 });
+
+describe("active sessions per chat in groups", () => {
+  test("a group topic only lists the sessions of its own route", () => {
+    const store = new SessionStore(dataDir);
+    for (const [sid, tid] of [["ses_t10", 10], ["ses_t11", 11], ["ses_main", undefined]] as const) {
+      store.sessionsById.set(sid, makeSession(sid, tid));
+      store.rememberActiveRoute(-100, tid, sid);
+    }
+    // Extra tab in the same topic must still appear.
+    store.activeSessionsByRoute.get("-100:10")?.add("ses_t10b");
+    store.sessionsById.set("ses_t10b", makeSession("ses_t10b", 10));
+
+    expect(store.getActiveSessionsForChat(-100, 10).map((e) => e.sessionId).sort()).toEqual(["ses_t10", "ses_t10b"]);
+    expect(store.getActiveSessionsForChat(-100, 11).map((e) => e.sessionId)).toEqual(["ses_t11"]);
+    // No thread = the main chat route only.
+    expect(store.getActiveSessionsForChat(-100).map((e) => e.sessionId)).toEqual(["ses_main"]);
+    // Private chats keep the whole chat (no topics there).
+    expect(store.getActiveSessionsForChat(100, 10).map((e) => e.sessionId)).toEqual([]);
+  });
+});
