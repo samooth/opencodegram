@@ -134,7 +134,12 @@ Main modules:
 `Dockerfile.opencode` shares one `base`; targets are `minimal` (default,
 `latest=minimal`, full coding base + PDF), `webdev` (Playwright + Chromium +
 optional Browse), `zig` (Zig + ZLS), `go`, `rust`, `full`. `docker-bake.hcl`
-publishes `minimal`/`latest`, `webdev`, `zig`, `go`, `rust`, `full`. Compose
+publishes `minimal`/`latest`, `webdev`, `zig`, `go`, `rust`, `full`. Release
+images are public on GHCR since v0.8.2: `ghcr.io/samooth/opencodegram` (bot,
+root `Dockerfile`) and `ghcr.io/samooth/opencodegram-opencode` (bake flavors,
+`:<flavor>-$VERSION` tags; `minimal` also `:$VERSION`/`latest`). Publish with
+`IMAGE=ghcr.io/samooth/opencodegram-opencode docker buildx bake -f
+docker-bake.hcl --push <target>` (needs `write:packages` + docker login). Compose
 uses `OPENCODE_TARGET=minimal|webdev|zig|go|rust|full`. PDF tools in base:
 `poppler-utils`, `poppler-data`, `qpdf`, `ghostscript`, `mupdf-tools`,
 `pdfgrep`, `pdftk-java`, `pdftoppm`, `pdftotext`, `qpdf`, `gs`, `mutool`, plus

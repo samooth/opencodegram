@@ -134,6 +134,11 @@ docker compose up -d
 docker compose logs -f
 ```
 
+> Prebuilt public images for the current release are on GHCR
+> (`ghcr.io/samooth/opencodegram:0.8.2` for the bot and
+> `ghcr.io/samooth/opencodegram-opencode:0.8.2` for the OpenCode server) — see
+> "Prebuilt images (GHCR)" in the README to pin them instead of building.
+
 ### 4. Provider API keys
 
 - OpenCode Zen uses `OPENCODE_API_KEY` (set in `.env`, passed to the `opencode` service).
