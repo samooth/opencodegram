@@ -353,6 +353,46 @@ describe("tool stats in the card footer", () => {
   });
 });
 
+describe("answer delivered once", () => {
+  function harness(published: any[], overrides: Record<string, unknown> = {}) {
+    const transcript = {
+      publish: async (_c: number, _s: any, opts: any) => { published.push(opts); return 1; },
+      addBlock: () => {}, refloat: async () => 1,
+    } as any;
+    return createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, ...overrides }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+  }
+  const longAnswer = "respuesta larga ".repeat(200).trim();
+
+  test("longAnswerDelivery=message hides the answer from the card", async () => {
+    const published: any[] = [];
+    const status = harness(published, { showFinalInCard: false, longAnswerDelivery: "message" });
+    await status.publishCard(7, makeSession({ statusFinished: true, promptStartTime: Date.now() - 1000, lastFinalText: longAnswer } as any));
+    // The answer travels as its own message; the card must not render it too.
+    expect(published[0]?.answerInCard).toBe(true);
+  });
+
+  test("an auto-delivered long answer is not embedded in the finished card", async () => {
+    const published: any[] = [];
+    const status = harness(published, { showFinalInCard: true, longAnswerDelivery: "auto", displayMode: "flexible", longAnswerThreshold: 100 });
+    await status.publishCard(7, makeSession({ statusFinished: true, promptStartTime: Date.now() - 1000, lastFinalText: longAnswer } as any));
+    // It goes out as a separate message, so the card strip must not repeat it.
+    expect(published[0]?.extraTop ?? "").not.toContain(longAnswer);
+  });
+
+  test("a short answer with showFinalInCard still lives in the card", async () => {
+    const published: any[] = [];
+    const status = harness(published, { showFinalInCard: true });
+    await status.publishCard(7, makeSession({ statusFinished: true, promptStartTime: Date.now() - 1000, lastFinalText: "respuesta corta" } as any));
+    expect(published[0]?.extraTop ?? "").toContain("respuesta corta");
+  });
+});
+
 describe("live virtual shell", () => {
   test("shows all toolcalls as $-prefixed commands in the working card", async () => {
     const published: any[] = [];

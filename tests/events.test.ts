@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { handleEvent, noteTelegramPrompt, wantsSeparateAnswer } from "../src/events.js";
+import { handleEvent, noteTelegramPrompt } from "../src/events.js";
+import { wantsSeparateAnswer } from "../src/settings.js";
 import { SessionStore } from "../src/store.js";
 
 const TEST_ROOT = "/tmp/opencode";

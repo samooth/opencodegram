@@ -97,6 +97,21 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
   },
 };
 
+/** Whether the final answer should also be delivered as its own Telegram message. */
+export function wantsSeparateAnswer(st: {
+  showFinalInCard: boolean;
+  longAnswerDelivery: string;
+  longAnswerThreshold: number;
+  displayMode: string;
+}, text: string): boolean {
+  const answerInCard = st.showFinalInCard && text.length <= 2400;
+  if (answerInCard) return false;
+  if (st.longAnswerDelivery === "message") return true;
+  return st.longAnswerDelivery === "auto"
+    && st.displayMode !== "unified"
+    && text.length > st.longAnswerThreshold;
+}
+
 export type ChatSettings = {
   showThinking: boolean;
   showTools: boolean;

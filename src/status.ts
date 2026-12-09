@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ChatSession, CardView } from "./types.js";
 import { pendingEditsKey, type SessionStore } from "./store.js";
 import type { ChatSettings } from "./settings.js";
+import { wantsSeparateAnswer } from "./settings.js";
 import { isEditTool, isTodoTool, extractEditFile, formatEditDiff, editStats } from "./editutil.js";
 import { clampText, colorDiff, copyTextButton, esc, isFormTool, markdownToHtml, sessionHeader, shortSessionId, stripAgentMonologue, stripRestatedPrompt, threadOpts, toolIcon, truncate, truncateMiddle } from "./util.js";
 import { throttleGap } from "./ratethrottle.js";
@@ -311,7 +312,9 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
 
     // 4) Respuesta (answer) — visible directly, below the shell.
     const rawAnswer = answerIsCurrent ? (s.lastFinalText?.trim() ?? "") : "";
-    if (answerEmbedded && rawAnswer) {
+    // If the answer is delivered as its own message, embedding it here too
+    // would show it twice in the chat.
+    if (answerEmbedded && rawAnswer && !wantsSeparateAnswer(settings, rawAnswer)) {
       // The answer is the point of the turn: never truncate it.
       lines.push(`<h4>${t("answer", settings.locale)}</h4>${markdownToHtml(rawAnswer)}`);
     }
@@ -417,7 +420,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // the 1.200-character budget; detail lives in ▾ Más / ▾ Detalles.
     // With the answer already in the strip, skip the duplicate answer block
     // in the transcript page (the full answer stays reachable via 📖 Leer).
-    const hideAnswer = settings.showFinalInCard && !!s.lastFinalText?.trim() && !reading;
+    const hideAnswer = !reading && !!s.lastFinalText?.trim() && (settings.showFinalInCard || wantsSeparateAnswer(settings, s.lastFinalText!.trim()));
     // Expanded detail (chosen in Settings) must not be cut by the compact cap.
     const cap = (html: string): string => {
       if (!(compact && !hideAnswer && s.activityExpanded !== true && s.statusFinished)) return html;
@@ -924,7 +927,7 @@ ${esc(r)}</blockquote>`);
 ${esc(sum.slice(0, 2000))}</blockquote>`);
       else lines.push(`📦 <b>Compaction</b>: ${esc(sum)}`);
     }
-    if (settings.showFinalInCard && target.lastFinalText?.trim()) {
+    if (settings.showFinalInCard && target.lastFinalText?.trim() && !wantsSeparateAnswer(settings, target.lastFinalText.trim())) {
       lines.push(`<h4>${t("answer", settings.locale)}</h4>${markdownToHtml(target.lastFinalText.trim().slice(0, 2200))}`);
     }
     let resourceBlock = "";

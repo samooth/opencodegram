@@ -6,6 +6,7 @@ import type { TelegramClient } from "./telegram.js";
 import type { ChatSession } from "./types.js";
 import type { FormField, FormState, PermissionInfo } from "./context.js";
 import type { SettingsStore } from "./settings.js";
+import { wantsSeparateAnswer } from "./settings.js";
 import { renderForm, formKeyboard } from "./formui.js";
 import { closeThoughts, createTurnActivity, finishTool, recordThought, recordThoughtDelta, recordTool, updateToolDetail } from "./activity.js";
 import { clampText, esc, markdownToHtml, sessionDirectory, sessionHeader, threadOpts, toolIcon, truncate } from "./util.js";
@@ -16,25 +17,6 @@ import type { TodoItem } from "./todos.js";
 
 const MAX_ARTIFACT_CANDIDATES = 20;
 const MAX_ARTIFACTS = 5;
-/**
- * Whether the final answer should become its own Telegram message.
- * In unified mode the card already carries it as a transcript block, so
- * "auto" must not double the messages in a busy group.
- */
-export function wantsSeparateAnswer(st: {
-  showFinalInCard: boolean;
-  longAnswerDelivery: string;
-  longAnswerThreshold: number;
-  displayMode: string;
-}, text: string): boolean {
-  const answerInCard = st.showFinalInCard && text.length <= 2400;
-  if (answerInCard) return false;
-  if (st.longAnswerDelivery === "message") return true;
-  return st.longAnswerDelivery === "auto"
-    && st.displayMode !== "unified"
-    && text.length > st.longAnswerThreshold;
-}
-
 import { formatBytes, MAX_DOCUMENT_BYTES, prepareDocument } from "./files/index.js";
 import { cancelAutoRetry, classifyFailure, decideRetry, dispatchRetry, noteTurnCompleted, updateRetryPrompt } from "./autoretry.js";
 import type { TranscriptManager } from "./transcriptmanager.js";
