@@ -228,9 +228,11 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // them here also keeps a SINGLE message id at the very bottom.
     const cardId = s.transcriptMessageId ?? s.statusMessageId;
     const idSuffix = debugTraceEnabled && cardId ? ` · #${cardId}` : "";
-    const toolStats = renderToolStats(s.toolCallDetails) || "🔧 0";
+    const toolStats = renderToolStats(s.toolCallDetails);
     const telemetryLine = telemetry.length ? `<p><i>${esc(telemetry.join(" · "))}</i></p>` : "";
-    const statsLine = `${telemetryLine}<p><i>${toolStats}${idSuffix}</i></p>`;
+    // No toolcalls and nothing else to say: omit the counter instead of "🔧 0".
+    const statsText = `${toolStats}${idSuffix}`;
+    const statsLine = `${telemetryLine}${statsText ? `<p><i>${statsText}</i></p>` : ""}`;
     // Compact: shrink the strip instead of DELETING sections. Dropping the
     // reasoning/thought lines made the user think those never happened.
     let top = lines.join("");
@@ -343,10 +345,13 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     const startedAt = s.promptStartTime ?? 0;
     const streamedAt = s.turnFirstStreamedAt ?? 0;
     const doneTelemetryLine = doneTelemetry.length ? `<p><i>${esc(doneTelemetry.join(" · "))}</i></p>` : "";
-    const doneStats = renderToolStats(s.toolCallDetails) || "🔧 0";
+    const doneStats = renderToolStats(s.toolCallDetails);
     const doneCardIdForStats = s.transcriptMessageId ?? s.statusMessageId;
     const doneIdSuffix = debugTraceEnabled && doneCardIdForStats ? ` · #${doneCardIdForStats}` : "";
-    lines.push(`${doneTelemetryLine}<p><i>${doneStats}${doneIdSuffix}</i></p>`);
+    // Same rule as the live card: no counter when the turn had no toolcalls.
+    const doneStatsText = `${doneStats}${doneIdSuffix}`;
+    if (doneStatsText) lines.push(`${doneTelemetryLine}<p><i>${doneStatsText}</i></p>`);
+    else if (doneTelemetryLine) lines.push(doneTelemetryLine);
     lines.push(renderTurnFooter({
       mode: settings.displayMode === "unified" ? "Unificado" : "Build",
       model: s.model,

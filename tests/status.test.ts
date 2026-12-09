@@ -305,6 +305,54 @@ describe("reasoning always collapsed by default", () => {
   });
 });
 
+describe("tool stats in the card footer", () => {
+  function harness(published: any[]) {
+    const transcript = {
+      publish: async (_c: number, _s: any, opts: any) => { published.push(opts); return 1; },
+      addBlock: () => {}, refloat: async () => 1,
+    } as any;
+    return createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showTools: false, showPartialText: false }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+  }
+
+  test("hides the counter when a live card has no toolcalls", async () => {
+    const published: any[] = [];
+    const status = harness(published);
+    await status.publishCard(7, makeSession({ statusFinished: false, toolCallDetails: [] }));
+    const bottom = published[0]?.extraBottom ?? "";
+    expect(bottom).not.toContain("🔧");
+    // No empty paragraph left behind either.
+    expect(bottom).not.toContain("<i></i>");
+  });
+
+  test("hides the counter when a finished card has no toolcalls", async () => {
+    const published: any[] = [];
+    const status = harness(published);
+    await status.publishCard(7, makeSession({ statusFinished: true, toolCallDetails: [], promptStartTime: Date.now() - 1000 }));
+    const html = published[0]?.extraTop ?? "";
+    expect(html).not.toContain("🔧 0");
+  });
+
+  test("still shows the counter when there are toolcalls", async () => {
+    const published: any[] = [];
+    const status = harness(published);
+    await status.publishCard(7, makeSession({
+      statusFinished: true,
+      promptStartTime: Date.now() - 1000,
+      toolCallDetails: [
+        { id: "1", name: "read", status: "success" },
+        { id: "2", name: "bash", status: "success" },
+      ],
+    } as any));
+    expect(published[0]?.extraTop ?? "").toContain("🔧 2");
+  });
+});
+
 describe("live virtual shell", () => {
   test("shows all toolcalls as $-prefixed commands in the working card", async () => {
     const published: any[] = [];

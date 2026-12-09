@@ -652,7 +652,8 @@ export function renderTurnFooter(input: {
     dur,
     speed,
     `ttft ${ttft}`,
-    `🔧 ${input.tools}`,
+    // A zero toolcall counter is noise: omit it like the card footer does.
+    ...(input.tools > 0 ? [`🔧 ${input.tools}`] : []),
   ];
   return `<p><i>${parts.join(" · ")}</i></p>`;
 }
