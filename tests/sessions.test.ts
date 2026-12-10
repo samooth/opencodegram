@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { SessionStore } from "../src/store.js";
-import { createSessionManager, confineSessionDirectory, listRepoDirectories } from "../src/sessions.js";
+import { createSessionManager, confineSessionDirectory, listRepoDirectories, repoKeyboard } from "../src/sessions.js";
 import { createTurnActivity, recordThought } from "../src/activity.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -183,5 +183,32 @@ describe("syncTopicTitle", () => {
     store.threadBySession.set("ses_x", 123);
     await sessions.syncTopicTitle(150831158, s);
     expect(calls.length).toBe(1);
+  });
+});
+
+describe("repository keyboard pagination", () => {
+  test("pages long repo lists, clamps the page and keeps callbacks short", () => {
+    const repos = Array.from({ length: 20 }, (_, i) => `proyecto-${i}`);
+    const isRepo = (b: { callback_data: string }) => b.callback_data.startsWith("repo:");
+
+    const first = repoKeyboard(repos, 0);
+    expect(first.totalPages).toBe(3);
+    expect(first.rows.flat().filter(isRepo)).toHaveLength(8);
+    expect(first.rows.flat().some((b) => b.callback_data === "repopage:1")).toBe(true);
+    expect(first.rows.flat().some((b) => b.callback_data === "repopage:-1")).toBe(false);
+
+    const last = repoKeyboard(repos, 2);
+    expect(last.page).toBe(2);
+    expect(last.rows.flat().filter(isRepo)).toHaveLength(4);
+    expect(last.rows.flat().some((b) => b.callback_data === "repopage:1")).toBe(true);
+
+    // Out-of-range pages clamp instead of rendering an empty keyboard.
+    expect(repoKeyboard(repos, 99).page).toBe(2);
+    expect(repoKeyboard(repos, -5).page).toBe(0);
+    expect(repoKeyboard([], 0).rows.flat()).toHaveLength(0);
+    // Long repo names still fit Telegram's 64-byte callback limit.
+    for (const b of repoKeyboard(["x".repeat(120)]).rows.flat()) {
+      expect(Buffer.byteLength(b.callback_data, "utf8")).toBeLessThanOrEqual(64);
+    }
   });
 });

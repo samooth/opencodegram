@@ -2,10 +2,10 @@ import { t } from "../i18n.js";
 import type { BotDeps, SendFn } from "../context.js";
 import { colorDiff, esc, shortSessionId } from "../util.js";
 import { paginateTranscript } from "../transcript.js";
+import { repoKeyboard } from "../sessions.js";
 import { buildLastTurnCard, contextItems, contextLine, isConversationItem, lastAssistantText, lastUserText } from "../syncview.js";
 import { cancelAutoRetry } from "../autoretry.js";
 import { ctx, isRouteAdmin } from "./shared.js";
-import { fitCallbackValue } from "../callback-data.js";
 
 export async function cmd_status(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -47,8 +47,8 @@ export async function cmd_new(deps: BotDeps, chatId: number, threadId: number | 
     }
     const repos = (deps.sessions.listRepoDirectories?.() ?? []);
     if (repos.length) {
-      const keyboard = repos.map((name) => [{ text: name, callback_data: fitCallbackValue("repo:", name) }]);
-      await send(t("chooseRepo"), { reply_markup: { inline_keyboard: keyboard } });
+      const { rows } = repoKeyboard(repos);
+      await send(t("chooseRepo"), { reply_markup: { inline_keyboard: rows } });
       return true;
     }
     await deps.sessions.createNewSession(chatId, false, threadId);

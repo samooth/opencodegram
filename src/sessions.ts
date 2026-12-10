@@ -10,6 +10,7 @@ import type { TelegramClient } from "./telegram.js";
 import type { ChatSession } from "./types.js";
 import { clampText, esc, projectEmoji, sessionDirectory, sessionHeader, threadOpts } from "./util.js";
 import { logger } from "./logger.js";
+import { fitCallbackValue } from "./callback-data.js";
 import { createTurnActivity } from "./activity.js";
 
 export type SessionsDeps = {
@@ -37,6 +38,25 @@ function refreshContextWindow(oc: OpenCodeBridge, cs: ChatSession, model?: { id:
       cs.contextWindow = cw;
     }
   }).catch(() => {});
+}
+
+/** Repositories per page in every repo picker (/new, panel:new, new:confirm). */
+export const REPO_PAGE_SIZE = 8;
+
+/**
+ * Paginated repository buttons. REPOS_DIRECTORY can hold dozens of repos and a
+ * flat keyboard becomes unusable; callbacks stay within Telegram's 64 bytes.
+ */
+export function repoKeyboard(repos: string[], page = 0): { rows: Array<Array<{ text: string; callback_data: string }>>; page: number; totalPages: number } {
+  const totalPages = Math.max(1, Math.ceil(repos.length / REPO_PAGE_SIZE));
+  const p = Math.min(Math.max(0, Math.trunc(page) || 0), totalPages - 1);
+  const slice = repos.slice(p * REPO_PAGE_SIZE, (p + 1) * REPO_PAGE_SIZE);
+  const rows = slice.map((name) => [{ text: name, callback_data: fitCallbackValue("repo:", name) }]);
+  const nav: Array<{ text: string; callback_data: string }> = [];
+  if (p > 0) nav.push({ text: "◀", callback_data: `repopage:${p - 1}` });
+  if (p + 1 < totalPages) nav.push({ text: "▶", callback_data: `repopage:${p + 1}` });
+  if (nav.length) rows.push(nav);
+  return { rows, page: p, totalPages };
 }
 
 export function listRepoDirectories(config: Config | Record<string, unknown>): string[] {

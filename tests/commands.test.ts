@@ -481,3 +481,17 @@ describe("/stage and /unstage", () => {
     expect(sent.at(-1)).toContain("Uso: /unstage <path>");
   });
 });
+
+describe("/new repository keyboard", () => {
+  test("paginates when there are many repositories", async () => {
+    const { deps, send } = harness(undefined);
+    (deps.sessions as any).listRepoDirectories = () => Array.from({ length: 10 }, (_, i) => `repo-${i}`);
+    const sent: Array<{ opts?: any }> = [];
+    const wrapped: SendFn = async (html: string, opts?: any) => { sent.push({ opts }); await send(html); };
+    const handled = await handleCommand(deps, 123, undefined, "/new", wrapped);
+    expect(handled).toBe(true);
+    const data: string[] = sent[0].opts.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+    expect(data.filter((d) => d.startsWith("repo:"))).toHaveLength(8);
+    expect(data).toContain("repopage:1");
+  });
+});

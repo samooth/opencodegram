@@ -13,7 +13,7 @@ import * as mcp from "./mcp.js";
 import { CARD_PRESETS, isSettingsKey, LABELS, PRESET_LABELS, renderSettingsPanel, settingsKeyboard } from "./settings.js";
 import type { CardPreset, ChatSettings } from "./settings.js";
 import type { TelegramCallbackQuery } from "./telegram.js";
-import { listRepoDirectories, resolveRepoDirectory } from "./sessions.js";
+import { listRepoDirectories, repoKeyboard, resolveRepoDirectory } from "./sessions.js";
 import { splitMarkdown } from "./transcript.js";
 import { extractEditFile } from "./editutil.js";
 import { getActivityReadPath } from "./transcriptmanager.js";
@@ -771,8 +771,8 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
     const repos = listRepoDirectories(deps.config);
     if (repos.length) {
       await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      const keyboard: InlineKeyboard = repos.map((name) => [{ text: name, callback_data: fitCallbackValue("repo:", name) }]);
-      keyboard.push([{ text: "🏠 Panel", callback_data: "panel:home" }]);
+      const { rows } = repoKeyboard(repos);
+      const keyboard: InlineKeyboard = [...rows, [{ text: "🏠 Panel", callback_data: "panel:home" }]];
       const html = "Elige el repositorio para la nueva sesión:";
       if (messageId !== undefined) {
         await tg.editRichMessage(chatId, messageId, html, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } }).catch((err) => console.warn("[callbacks] repo picker edit failed", err?.message ?? err));
@@ -1524,7 +1524,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
     const repos = listRepoDirectories(deps.config);
     if (repos.length) {
       await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-      const keyboard: InlineKeyboard = repos.map((name) => [{ text: name, callback_data: fitCallbackValue("repo:", name) }]);
+      const keyboard: InlineKeyboard = repoKeyboard(repos).rows;
       const html = "Elige el repositorio para la nueva sesión:";
       if (messageId !== undefined) {
         await tg.editRichMessage(chatId, messageId, html, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } }).catch((err) => console.warn("[callbacks] repo picker edit failed", err?.message ?? err));
@@ -1544,6 +1544,25 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   }
   if (cbData === "new:cancel") {
     await tg.answerCallbackQuery(cq.id, "Cancelado").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    return;
+  }
+
+  const repoPageMatch = cbData.match(/^repopage:(\d+)$/);
+  if (repoPageMatch) {
+    const repos = listRepoDirectories(deps.config);
+    if (!repos.length) {
+      await tg.answerCallbackQuery(cq.id, "No hay repositorios").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+      return;
+    }
+    await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    const { rows } = repoKeyboard(repos, Number(repoPageMatch[1]));
+    const keyboard: InlineKeyboard = [...rows, [{ text: "🏠 Panel", callback_data: "panel:home" }]];
+    const html = "Elige el repositorio para la nueva sesión:";
+    if (messageId !== undefined) {
+      await tg.editRichMessage(chatId, messageId, html, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } }).catch((err) => console.warn("[callbacks] repo picker edit failed", err?.message ?? err));
+    } else {
+      await tg.sendRichMessage(chatId, html, { ...threadOpts(threadId), reply_markup: { inline_keyboard: keyboard } });
+    }
     return;
   }
 

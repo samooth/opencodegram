@@ -851,3 +851,27 @@ describe("per-session stop from the status router", () => {
     expect(deps.store.sessionsById.get("ses_active")!.stopped).toBe(false);
   });
 });
+
+describe("repository picker pagination", () => {
+  test("repopage: edits the same message with the next page", async () => {
+    for (let i = 0; i < 20; i++) mkdirSync(join(root, `repo-${String(i).padStart(2, "0")}-long-name`));
+    const deps = makeDeps();
+    const edited: any[] = [];
+    deps.config.REPOS_DIRECTORY = root;
+    deps.tg.editRichMessage = async (...args: any[]) => { edited.push(args); return { message_id: args[1] }; };
+    const cq = (data: string) => ({ id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any);
+
+    await handleCallback(deps, cq("panel:new"));
+    const page0 = edited[0][3].reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+    expect(page0.filter((d: string) => d.startsWith("repo:"))).toHaveLength(8);
+    expect(page0).toContain("repopage:1");
+
+    await handleCallback(deps, cq("repopage:1"));
+    const page1 = edited[1][3].reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+    expect(page1.filter((d: string) => d.startsWith("repo:"))).toHaveLength(8);
+    expect(page1).toContain("repopage:0");
+    expect(page1).toContain("repopage:2");
+    // A different slice, not the same buttons again.
+    expect(page1.filter((d: string) => d.startsWith("repo:"))).not.toEqual(page0.filter((d: string) => d.startsWith("repo:")));
+  });
+});
