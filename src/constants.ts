@@ -15,6 +15,11 @@ export const STATUS_MIN_UPDATE_GAP_MS = 1200;
  * several sessions work at the same time in a group.
  */
 export const STATUS_BACKGROUND_GAP_MS = 20000;
+/**
+ * If a callback handler has not answered a tap after this long, answer it
+ * silently: Telegram expires the query and the button spins otherwise.
+ */
+export const CALLBACK_ACK_WATCHDOG_MS = 1500;
 export const POLL_BACKOFF_MS = 3000;
 export const SESSION_LIST_CACHE_TTL_MS = 10_000;
 export const COMMAND_LIST_CACHE_TTL_MS = 60_000;

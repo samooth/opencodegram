@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { handleCallback } from "./callbacks.js";
 import { handleMessage } from "./messages.js";
 import { handleWidgetQuery } from "./widgets.js";
-import { POLL_BACKOFF_MS } from "./constants.js";
+import { CALLBACK_ACK_WATCHDOG_MS, POLL_BACKOFF_MS } from "./constants.js";
 import { dtrace } from "./debuglog.js";
 import { jsonRead, jsonWrite } from "./db.js";
 
@@ -22,7 +22,18 @@ export async function processUpdate(deps: BotDeps, update: TelegramUpdate): Prom
     }
     if (update.callback_query) {
       const started = Date.now();
-      await handleCallback(deps, update.callback_query);
+      // The tap expires within seconds and the button spins until it is
+      // answered. Handlers usually answer themselves with a useful toast; if
+      // one takes too long, answer silently so the spinner stops. A later
+      // specific answer is a no-op (TelegramClient dedupes answered queries).
+      const ack = setTimeout(() => {
+        void deps.tg.answerCallbackQuery(update.callback_query!.id).catch(() => {});
+      }, CALLBACK_ACK_WATCHDOG_MS);
+      try {
+        await handleCallback(deps, update.callback_query);
+      } finally {
+        clearTimeout(ack);
+      }
       const elapsed = Date.now() - started;
       if (elapsed > 2000) {
         console.warn("[callbacks] slow handler", { data: update.callback_query.data, elapsed });
@@ -41,16 +52,18 @@ export async function processUpdate(deps: BotDeps, update: TelegramUpdate): Prom
 }
 
 const chatQueues = new Map<string, Promise<void>>();
+const callbackQueues = new Map<string, Promise<void>>();
 /** Every dispatched update, including callbacks and widgets, in flight. */
 const inFlight = new Set<Promise<void>>();
 
 /**
  * Dispatch one polled update without ever blocking the polling loop.
  *
- * Messages AND callbacks for the same chat/topic are serialized so two rapid
- * prompts cannot race on the same ChatSession object (that caused duplicated,
- * lost and cross-turn answers). Callbacks of *other* chats still run in
- * parallel, so a slow /ls in one chat never delays another chat.
+ * Messages are serialized per chat/topic so two rapid prompts cannot race on
+ * the same ChatSession object (that caused duplicated, lost and cross-turn
+ * answers). Callbacks have their OWN queue: a button tap must not wait behind
+ * a slow message handler (voice transcription, prompt dispatch) until Telegram
+ * expires the query. Callbacks still serialize among themselves per route.
  *
  * `onSettled` is invoked once the update handler has actually finished; the
  * polling loop uses it to confirm the offset only AFTER processing, so a
@@ -68,13 +81,14 @@ export function dispatchPolledUpdate(
 
   let task: Promise<void>;
   if (update.message || update.callback_query) {
-    const previous = chatQueues.get(key) ?? Promise.resolve();
+    const queues = update.callback_query ? callbackQueues : chatQueues;
+    const previous = queues.get(key) ?? Promise.resolve();
     task = previous
       .then(() => processUpdate(deps, update))
       .then(settle, (err) => { console.error("[update]", err); settle(); });
-    chatQueues.set(key, task);
+    queues.set(key, task);
     void task.then(() => {
-      if (chatQueues.get(key) === task) chatQueues.delete(key);
+      if (queues.get(key) === task) queues.delete(key);
     });
   } else {
     task = processUpdate(deps, update).then(settle, (err) => { console.error("[update]", err); settle(); });
