@@ -250,7 +250,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
    * Pensamiento → Razonamiento → Respuesta, with the "Listo" receipt as a
    * compact footer so the answer is never buried under a status badge.
    */
-  const renderDoneStrip = (chatId: number, s: ChatSession, settings: ChatSettings): string => {
+  const renderDoneStrip = (chatId: number, s: ChatSession, settings: ChatSettings): { top: string; tail: string } => {
     // The answer is the POINT of the turn but must appear AFTER the shell
     // virtual and the "✅ Listo" receipt (per user request). Activity and
     // reasoning stay collapsed context blocks above it.
@@ -353,20 +353,24 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     const doneIdSuffix = debugTraceEnabled && doneCardIdForStats ? ` · #${doneCardIdForStats}` : "";
     // Same rule as the live card: no counter when the turn had no toolcalls.
     const doneStatsText = `${doneStats}${doneIdSuffix}`;
-    if (doneStatsText) lines.push(`${doneTelemetryLine}<p><i>${doneStatsText}</i></p>`);
-    else if (doneTelemetryLine) lines.push(doneTelemetryLine);
-    lines.push(renderTurnFooter({
-      mode: settings.displayMode === "unified" ? "Unificado" : "Build",
-      model: s.model,
-      durationMs: finishedAt && startedAt ? Math.max(0, finishedAt - startedAt) : 0,
-      speedWindowMs: streamedAt && finishedAt > streamedAt ? finishedAt - streamedAt : undefined,
-      outputTokens: s.turnOutputTokens ?? s.lastOutputTokens ?? 0,
-      firstStreamedAt: s.turnFirstStreamedAt,
-      promptStartTime: s.promptStartTime,
-      tools: s.toolCallDetails.length,
-    }));
+    // The telemetry/stats/footer tail is PROTECTED: the compact cap trims work
+    // blocks, never the numbers at the bottom (expanding the shell used to push
+    // them past the layout limit and they disappeared).
+    const tail = [
+      doneStatsText ? `${doneTelemetryLine}<p><i>${doneStatsText}</i></p>` : doneTelemetryLine,
+      renderTurnFooter({
+        mode: settings.displayMode === "unified" ? "Unificado" : "Build",
+        model: s.model,
+        durationMs: finishedAt && startedAt ? Math.max(0, finishedAt - startedAt) : 0,
+        speedWindowMs: streamedAt && finishedAt > streamedAt ? finishedAt - streamedAt : undefined,
+        outputTokens: s.turnOutputTokens ?? s.lastOutputTokens ?? 0,
+        firstStreamedAt: s.turnFirstStreamedAt,
+        promptStartTime: s.promptStartTime,
+        tools: s.toolCallDetails.length,
+      }),
+    ].filter(Boolean).join("");
 
-    return lines.join("");
+    return { top: lines.join(""), tail };
   };
 
   /**
@@ -422,17 +426,13 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // in the transcript page (the full answer stays reachable via 📖 Leer).
     const hideAnswer = !reading && !!s.lastFinalText?.trim() && (settings.showFinalInCard || wantsSeparateAnswer(settings, s.lastFinalText!.trim()));
     // Expanded detail (chosen in Settings) must not be cut by the compact cap.
+    // The final answer embedded in the strip is never cut (the transcript
+    // protects it too); everything else is capped: expanded detail is bounded
+    // anyway by the layout limit, and an overlong strip used to lose its tail.
+    const answerInStrip = !!s.lastFinalText?.trim() && settings.showFinalInCard && !wantsSeparateAnswer(settings, s.lastFinalText.trim());
     const cap = (html: string): string => {
-      if (!(compact && !hideAnswer && s.activityExpanded !== true && s.statusFinished)) return html;
-      if (html.length <= 650) return html;
-      // Keep the protected telemetry/stats tail: the compact cap must trim
-      // work blocks, never the numbers at the bottom of the card.
-      const footerAt = html.lastIndexOf("<p><i>⏱");
-      if (footerAt > 0) {
-        const head = clampText(html.slice(0, Math.min(footerAt, 650)), 650).replace(/\n…$/, "");
-        return head + html.slice(footerAt);
-      }
-      return clampText(html, 650);
+      if (!(compact && s.statusFinished) || html.length <= 650 || answerInStrip) return html;
+      return clampText(html, 650).replace(/\n…$/, "");
     };
     if (reading) {
       await transcript.publish(chatId, s, { ...s.cardView, extraTop: "", working: false, sectionsExpanded: settings.sectionsExpanded });
@@ -440,7 +440,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       await transcript.publish(chatId, s, {
         ...s.cardView,
         sectionsExpanded: settings.sectionsExpanded,
-        extraTop: cap(renderDoneStrip(chatId, s, settings)),
+        extraTop: (() => { const done = renderDoneStrip(chatId, s, settings); return cap(done.top) + done.tail; })(),
         working: false,
         answerInCard: hideAnswer,
         // Reasoning, tools and speed are already in the strip; never print them

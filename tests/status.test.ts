@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createStatusManager } from "../src/status.js";
 import { renderPartialText, renderToolStats } from "../src/status-render.js";
-import { DEFAULT_SETTINGS } from "../src/settings.js";
+import { DEFAULT_SETTINGS, PRESET_SETTINGS } from "../src/settings.js";
 import type { ChatSession } from "../src/types.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -728,5 +728,50 @@ describe("live streaming sections", () => {
     const html = published[0]?.extraTop ?? "";
     expect(html).toMatch(/<blockquote expandable>⚡ Shell \(0\)/);
     expect(html).toContain("⚡ Shell (0)");
+  });
+});
+
+describe("minimal card keeps the tool stats", () => {
+  test("expanding the finished shell does not drop the stats line", async () => {
+    const { createTranscriptManager } = await import("../src/transcriptmanager.js");
+    const { SessionStore } = await import("../src/store.js");
+    const store = new SessionStore(join(root, "data"));
+    const htmls: string[] = [];
+    const tg = {
+      sendRichMessage: async (_c: number, html: string) => { htmls.push(html); return { message_id: 700 }; },
+      editRichMessage: async (_c: number, _m: number, html: string) => { htmls.push(html); return { message_id: 700 }; },
+      editMessageReplyMarkup: async () => ({}),
+      deleteMessage: async () => true,
+    } as any;
+    const transcript = createTranscriptManager({ tg, store, threadOptsFor: () => ({}) } as any);
+    const status = createStatusManager({
+      tg, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, ...PRESET_SETTINGS.minimal }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store, transcript,
+    } as any);
+    const details = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), name: "bash",
+      input: JSON.stringify({ command: `echo comando largo numero ${i} ${"x".repeat(150)}` }),
+      status: "success",
+    }));
+    const s = makeSession({
+      statusFinished: true,
+      promptStartTime: Date.now() - 2000,
+      turnFinishedAt: Date.now(),
+      toolCallDetails: details,
+      shellDoneCollapsed: true,
+      // Minimal keeps showShell on, so startStatus marks the activity expanded
+      // and the compact cap stops protecting the strip.
+      activityExpanded: true,
+      transcriptMessageId: 700,
+    } as any);
+
+    await status.publishCard(7, s);
+    expect(htmls.at(-1)).toContain("🔧 12");
+
+    s.shellDoneCollapsed = false;
+    await status.publishCard(7, s);
+    expect(htmls.at(-1)).toContain("🔧 12");
   });
 });
