@@ -178,11 +178,15 @@ async function handleConnect(deps: BotDeps, cq: TelegramCallbackQuery, chatId: n
   const sessionId = m[1];
   await deps.tg.answerCallbackQuery(cq.id, "Conectando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
   try {
-    const cs = await deps.sessions.activateSession(chatId, sessionId, true, threadId);
+    // Activation and the context dump are independent: run them together.
+    const [cs, ctxData] = await Promise.all([
+      deps.sessions.activateSession(chatId, sessionId, true, threadId),
+      deps.oc.context(sessionId).catch(() => []),
+    ]);
     const resolvedCs = cs ?? deps.store.findSessionById(sessionId);
     // One clean card with the last turn, same layout for /sync and Conectar.
     const s = resolvedCs;
-    let items = contextItems(await deps.oc.context(sessionId).catch(() => []));
+    let items = contextItems(ctxData);
     if (!items.some((i) => assistantText(i)) && s?.lastFinalText?.trim()) {
       items = [...items, { role: "assistant", content: [{ type: "text", text: s.lastFinalText }] }];
     }
@@ -1210,7 +1214,8 @@ export const CALLBACK_DISPATCH: Record<string, CallbackHandler> = {
       // private threaded chats, silently fails in groups without permission).
       if (cs) {
         cs.topicTitle = undefined;
-        await deps.sessions.syncTopicTitle(chatId, cs).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+        // Cosmetic rename: never hold the tap on it.
+        void deps.sessions.syncTopicTitle(chatId, cs).catch((err) => console.warn("[callbacks]", err?.message ?? err));
         // Separate the new session's card from the previous session's card in
         // this topic: refloat so this session gets its OWN message, preserving
         // the old one as static history (no mixing of two sessions in one card).

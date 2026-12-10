@@ -875,3 +875,34 @@ describe("repository picker pagination", () => {
     expect(page1.filter((d: string) => d.startsWith("repo:"))).not.toEqual(page0.filter((d: string) => d.startsWith("repo:")));
   });
 });
+
+describe("callback latency", () => {
+  const cq = (data: string) => ({ id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any);
+  const race = async (promise: Promise<unknown>, ms = 300): Promise<string> =>
+    Promise.race([promise.then(() => "done"), new Promise<string>((r) => setTimeout(() => r("timeout"), ms))]);
+
+  test("use: does not wait for the topic title sync", async () => {
+    const deps = makeDeps();
+    deps.store.sessionsById.set("ses_use", { sessionId: "ses_use", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any);
+    deps.store.rememberActiveRoute(123, undefined, "ses_use");
+    deps.sessions.activateSession = async () => deps.store.findSessionById("ses_use");
+    deps.sessions.syncTopicTitle = () => new Promise<void>(() => {});
+    deps.panels.showStatus = async () => {};
+
+    expect(await race(handleCallback(deps, cq("use:ses_use")))).toBe("done");
+  });
+
+  test("connect: fetches the context while the session is still activating", async () => {
+    const deps = makeDeps();
+    let releaseActivate!: () => void;
+    let contextStarted = false;
+    deps.sessions.activateSession = () => new Promise((resolve) => { releaseActivate = () => resolve(deps.store.findSessionById("ses_conn")); });
+    deps.oc.context = async () => { contextStarted = true; return []; };
+
+    const pending = handleCallback(deps, cq("connect:ses_conn"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(contextStarted).toBe(true);
+    releaseActivate();
+    await pending;
+  });
+});

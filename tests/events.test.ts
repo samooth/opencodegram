@@ -475,3 +475,31 @@ describe("external form answers", () => {
     expect(deps.pendingForms.has(56)).toBe(false);
   });
 });
+
+describe("text.ended latency", () => {
+  test("does not wait for the topic title sync", async () => {
+    const { deps, store } = makeDeps();
+    const session = {
+      sessionId: "ses_slow_title",
+      buffer: "respuesta",
+      reasoningBuffer: "",
+      toolCalls: [],
+      toolCallDetails: [],
+      stopped: false,
+      targetChatId: 100,
+      promptStartTime: 1000,
+      statusFinished: false,
+    } as any;
+    store.sessionsById.set("ses_slow_title", session);
+    store.chatBySession.set("ses_slow_title", 100);
+    store.lastPromptBySession.set("ses_slow_title", "haz algo");
+    noteTelegramPrompt("ses_slow_title", "haz algo");
+    deps.syncTopicTitle = () => new Promise<void>(() => {});
+
+    const result = await Promise.race([
+      handleEvent({ type: "session.text.ended", data: { sessionID: "ses_slow_title", assistantMessageID: "msg_t", text: "respuesta" } }, deps).then(() => "done"),
+      new Promise<string>((r) => setTimeout(() => r("timeout"), 300)),
+    ]);
+    expect(result).toBe("done");
+  });
+});

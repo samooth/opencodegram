@@ -995,7 +995,9 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
         s.lastFinalTelegramMessageId = finalMessage.message_id;
       }
     }
-    if (s && (settings.get(chatId).autoTopicTitle ?? true)) await syncTopicTitle(chatId, s).catch((err) => console.warn("[events]", err?.message ?? err));
+    // Cosmetic and network-bound: fire and forget so it never delays the
+    // handlers queued behind this session's text.ended.
+    if (s && (settings.get(chatId).autoTopicTitle ?? true)) void syncTopicTitle(chatId, s).catch((err) => console.warn("[events]", err?.message ?? err));
   }
   s.buffer = "";
 };
