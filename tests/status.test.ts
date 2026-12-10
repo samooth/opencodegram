@@ -731,6 +731,44 @@ describe("live streaming sections", () => {
   });
 });
 
+describe("minimal card", () => {
+  test("shows the final answer in full instead of a trimmed page", async () => {
+    const { createTranscriptManager } = await import("../src/transcriptmanager.js");
+    const { SessionStore } = await import("../src/store.js");
+    const store = new SessionStore(join(root, "data"));
+    const htmls: string[] = [];
+    const tg = {
+      sendRichMessage: async (_c: number, html: string) => { htmls.push(html); return { message_id: 700 }; },
+      editRichMessage: async (_c: number, _m: number, html: string) => { htmls.push(html); return { message_id: 700 }; },
+      editMessageReplyMarkup: async () => ({}),
+      deleteMessage: async () => true,
+    } as any;
+    const transcript = createTranscriptManager({ tg, store, threadOptsFor: () => ({}) } as any);
+    const status = createStatusManager({
+      tg, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, ...PRESET_SETTINGS.minimal }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store, transcript,
+    } as any);
+    const answer = "RESPUESTA FINAL COMPLETA ".repeat(50).trim();
+    const s = makeSession({
+      statusFinished: true,
+      promptStartTime: Date.now() - 2000,
+      turnFinishedAt: Date.now(),
+      toolCallDetails: [],
+      lastFinalText: answer,
+      lastFinalTurn: 1,
+      turnSeq: 1,
+      transcriptMessageId: 700,
+    } as any);
+    transcript.addBlock(s, "answer", `<p>${answer}</p>`, answer);
+
+    await status.publishCard(7, s);
+
+    expect(htmls.at(-1)).toContain(answer);
+  });
+});
+
 describe("minimal card keeps the tool stats", () => {
   test("expanding the finished shell does not drop the stats line", async () => {
     const { createTranscriptManager } = await import("../src/transcriptmanager.js");

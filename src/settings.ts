@@ -32,7 +32,9 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
   minimal: {
     compactCard: true,
     sectionsExpanded: false,
-    showFinalInCard: false,
+    // The answer is the only essential content: keep it in the card (the
+    // transcript page is trimmed hard in compact mode).
+    showFinalInCard: true,
     cardVerbosity: "low",
     showThinking: false,
     showTools: false,
