@@ -331,6 +331,38 @@ describe("text.ended final delivery", () => {
   });
 });
 
+describe("one message per turn", () => {
+  test("does not send a second answer message when the turn has a card", async () => {
+    const { deps, store } = makeDeps();
+    const session = {
+      sessionId: "ses_one_msg",
+      buffer: "respuesta final del turno",
+      reasoningBuffer: "",
+      toolCalls: [],
+      toolCallDetails: [],
+      stopped: false,
+      targetChatId: 100,
+      promptStartTime: 1000,
+      statusFinished: false,
+      transcriptMessageId: 500,
+    } as any;
+    store.sessionsById.set("ses_one_msg", session);
+    store.chatBySession.set("ses_one_msg", 100);
+    store.lastPromptBySession.set("ses_one_msg", "haz algo");
+    noteTelegramPrompt("ses_one_msg", "haz algo");
+    deps.settings = { get: () => ({ longAnswerDelivery: "message", showFinalInCard: false, autoArtifacts: false, voiceTranscription: false }) } as any;
+    deps.transcript = { addBlock: () => {} } as any;
+    deps.publishCard = async () => {};
+    const sent = (deps.tg as any).sent as string[];
+    sent.length = 0;
+
+    await handleEvent({ type: "session.text.ended", data: { sessionID: "ses_one_msg", assistantMessageID: "msg_one", text: "respuesta final del turno" } }, deps);
+
+    // The card already carries the answer: no standalone copy in the chat.
+    expect(sent).toHaveLength(0);
+  });
+});
+
 describe("model capture in stats", () => {
   test("captures model from the assistant message when session has no model", async () => {
     const { deps, store } = makeDeps();

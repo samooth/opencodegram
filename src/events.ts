@@ -923,7 +923,9 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
       // separate messages only creates noise (parte 1/3, 2/3, …). Only deliver
       // separately when the user explicitly asked for it or the answer is too
       // long to fit in the card (showFinalInCard off / oversized).
-      const sendSeparately = wantsSeparateAnswer(st, finalText);
+      // One message per turn: when the card exists it already carries the
+      // answer (strip or page), so never send a second copy to the chat.
+      const sendSeparately = wantsSeparateAnswer(st, finalText) && !s.transcriptMessageId;
       if (sendSeparately) {
         if (s.lastFinalSeparatedPromptStart !== s.promptStartTime) {
           s.lastFinalSeparatedPromptStart = s.promptStartTime;

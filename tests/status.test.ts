@@ -369,20 +369,19 @@ describe("answer delivered once", () => {
   }
   const longAnswer = "respuesta larga ".repeat(200).trim();
 
-  test("longAnswerDelivery=message hides the answer from the card", async () => {
+  test("longAnswerDelivery=message no longer hides the answer from the card", async () => {
     const published: any[] = [];
     const status = harness(published, { showFinalInCard: false, longAnswerDelivery: "message" });
     await status.publishCard(7, makeSession({ statusFinished: true, promptStartTime: Date.now() - 1000, lastFinalText: longAnswer } as any));
-    // The answer travels as its own message; the card must not render it too.
-    expect(published[0]?.answerInCard).toBe(true);
+    // One message per turn: the card keeps the answer, nothing is sent apart.
+    expect(published[0]?.answerInCard).toBe(false);
   });
 
-  test("an auto-delivered long answer is not embedded in the finished card", async () => {
+  test("a long answer is embedded in the finished card", async () => {
     const published: any[] = [];
     const status = harness(published, { showFinalInCard: true, longAnswerDelivery: "auto", displayMode: "flexible", longAnswerThreshold: 100 });
     await status.publishCard(7, makeSession({ statusFinished: true, promptStartTime: Date.now() - 1000, lastFinalText: longAnswer } as any));
-    // It goes out as a separate message, so the card strip must not repeat it.
-    expect(published[0]?.extraTop ?? "").not.toContain(longAnswer);
+    expect(published[0]?.extraTop ?? "").toContain(longAnswer);
   });
 
   test("a short answer with showFinalInCard still lives in the card", async () => {
@@ -739,6 +738,43 @@ describe("live streaming sections", () => {
     const html = published[0]?.extraTop ?? "";
     expect(html).toMatch(/<blockquote expandable>⚡ Shell \(0\)/);
     expect(html).toContain("⚡ Shell (0)");
+  });
+});
+
+describe("answer in the card", () => {
+  test("compact card without showFinalInCard keeps the whole answer in its page", async () => {
+    const { createTranscriptManager } = await import("../src/transcriptmanager.js");
+    const { SessionStore } = await import("../src/store.js");
+    const store = new SessionStore(join(root, "data"));
+    const htmls: string[] = [];
+    const tg = {
+      sendRichMessage: async (_c: number, html: string) => { htmls.push(html); return { message_id: 700 }; },
+      editRichMessage: async (_c: number, _m: number, html: string) => { htmls.push(html); return { message_id: 700 }; },
+      editMessageReplyMarkup: async () => ({}),
+      deleteMessage: async () => true,
+    } as any;
+    const transcript = createTranscriptManager({ tg, store, threadOptsFor: () => ({}) } as any);
+    const status = createStatusManager({
+      tg, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, compactCard: true, showFinalInCard: false }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store, transcript,
+    } as any);
+    const answer = "RESPUESTA COMPLETA ".repeat(70).trim();
+    const s = makeSession({
+      statusFinished: true,
+      promptStartTime: Date.now() - 2000,
+      turnFinishedAt: Date.now(),
+      lastFinalText: answer,
+      lastFinalTurn: 1,
+      turnSeq: 1,
+      transcriptMessageId: 700,
+    } as any);
+    transcript.addBlock(s, "answer", `<p>${answer}</p>`, answer);
+
+    await status.publishCard(7, s);
+
+    expect(htmls.at(-1)).toContain(answer);
   });
 });
 

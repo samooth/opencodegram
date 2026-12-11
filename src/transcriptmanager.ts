@@ -253,6 +253,13 @@ export function createTranscriptManager({ tg, store, threadOptsFor, renderResour
       // the current answer. Rendering the paginated history underneath only
       // duplicates it and adds a second "…" (the user saw five of them).
       if (opts?.working && !view.reading) blocks = [];
+        // A page holding just the session's FINAL answer may use the full
+      // rich-message budget instead of being truncated by the compact layout
+      // limit (which exists to keep work blocks short). Matching the session's
+      // lastFinalText avoids exempting any other lone answer block.
+      const finalAnswer = s.lastFinalText?.trim() ?? "";
+      const finalAnswerPage = blocks.length === 1 && blocks[0].kind === "answer"
+        && !!finalAnswer && blocks[0].text?.trim() === finalAnswer;
       // Account for the joins, the `<hr/>` separator and the truncation ellipsis.
       const budget = Math.max(0, LAYOUT_LIMIT - headFixed.length - tailFixed.length - 20);
       let content = blocks.map((b) => b.html).join("\n\n");
@@ -266,19 +273,23 @@ export function createTranscriptManager({ tg, store, threadOptsFor, renderResour
           used += len;
         }
         content = kept.map((b) => b.html).join("\n\n");
-        // A single block bigger than the budget: cut it safely.
-        if (content.length > budget) content = clampText(content, budget);
+        // A single block bigger than the budget: cut it safely, except for the
+        // lone final answer, which is kept whole when the message still fits.
+        const loneAnswer = kept.length === 1 && kept[0].kind === "answer";
+        const fitsRich = headFixed.length + tailFixed.length + content.length + 20 <= RICH_MESSAGE_LIMIT;
+        if (content.length > budget && !(loneAnswer && fitsRich)) content = clampText(content, budget);
       }
       const parts = [headFixed, content ? `<hr/>\n${content}` : "", ...tailParts].filter(Boolean);
       let joined = parts.join("\n\n");
+      const keepLoneAnswer = finalAnswerPage && joined.length <= RICH_MESSAGE_LIMIT;
       // Never let the final clamp eat the tail (stats/resources): drop the
       // content first, then clamp, so the footer survives.
-      if (joined.length > LAYOUT_LIMIT && content) {
+      if (joined.length > LAYOUT_LIMIT && content && !keepLoneAnswer) {
         joined = [headFixed, ...tailParts].filter(Boolean).join("\n\n");
       }
       // The final answer has priority: never clampText it away. Telegram rich
       // messages allow up to 32768 chars, far more than our layout budget.
-      if (headFixed.includes("💬 Respuesta")) return joined;
+      if (headFixed.includes("💬 Respuesta") || keepLoneAnswer) return joined;
       return clampText(joined, LAYOUT_LIMIT);
     };
 
