@@ -846,3 +846,32 @@ describe("minimal card keeps the tool stats", () => {
     expect(htmls.at(-1)).toContain("🔧 12");
   });
 });
+
+describe("todo checklist freshness", () => {
+  test("renders the checklist only on the turn where it changed", async () => {
+    const published: any[] = [];
+    let todos: any[] = [{ content: "Tarea A", status: "pending", priority: "medium" }];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => todos } as any,
+      transcript,
+    } as any);
+    const s = makeSession({ statusFinished: true, turnSeq: 1, promptStartTime: Date.now() - 1000 } as any);
+
+    await status.publishCard(7, s);
+    expect(published[0].extraTop).toContain("Tarea A");
+
+    // Same list on a later turn: nothing changed, so it is not repeated.
+    s.turnSeq = 2;
+    await status.publishCard(7, s);
+    expect(published[1].extraTop).not.toContain("Tarea A");
+
+    // A real change brings it back.
+    todos = [{ content: "Tarea B", status: "pending", priority: "medium" }];
+    await status.publishCard(7, s);
+    expect(published[2].extraTop).toContain("Tarea B");
+  });
+});

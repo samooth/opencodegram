@@ -97,6 +97,22 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
    * Live strip for the session card. Latest tool and thought are shown at the
    * bottom of the message (above resource indicators) for readability.
    */
+  /**
+   * TODO checklist, only on the turn where the list changed. It used to be
+   * repeated on every card edit, cluttering the view with stale tasks.
+   */
+  const todosForCard = (s: ChatSession): string => {
+    const todos = store?.getTodos?.(s.sessionId) ?? [];
+    if (!todos.length) return "";
+    const signature = JSON.stringify(todos);
+    if (signature !== s.lastTodosSignature) {
+      s.lastTodosSignature = signature;
+      s.todosChangedTurn = s.turnSeq;
+    }
+    if (s.todosChangedTurn !== s.turnSeq) return "";
+    return renderTodos(todos, { hideCompleted: true });
+  };
+
   const renderLiveParts = (s: ChatSession, settings: ChatSettings, unified: boolean): { top: string; bottom: string } => {
     // Compact mode (phone) has a tight budget. Cap each block so ALL sections
     // stay visible instead of slicing the whole strip to its tail (which used
@@ -181,7 +197,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       lines.push(`<p><i>🔀 En segundo plano · <code>ID: ${esc(shortSessionId(s.sessionId))}</code> sigue respondiendo aquí. Usa «🔀 Enfocar» para volver a la pestaña.</i></p>`);
     }
     // 4. TODO checklist for the session (from todo.updated events).
-    const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? [], { hideCompleted: true });
+    const todosBlock = todosForCard(s);
     if (todosBlock) lines.push(todosBlock);
     // ⚡ Virtual shell: visible while working (unless showShell is off), even
     // when empty, so the tool transcript slot is there from the first token.
@@ -319,7 +335,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       lines.push(`<h4>${t("answer", settings.locale)}</h4>${markdownToHtml(rawAnswer)}`);
     }
 
-    const todosBlock = renderTodos(store?.getTodos?.(s.sessionId) ?? [], { hideCompleted: true });
+    const todosBlock = todosForCard(s);
     if (todosBlock) lines.push(todosBlock);
     if (s.detached) lines.push("<p><i>🔀 En segundo plano · otra sesión ocupa la pestaña.</i></p>");
     const doneSkills = renderSkillBlock(s.toolCallDetails);

@@ -80,6 +80,10 @@ export type ChatSession = {
   activity?: TurnActivity;
   /** Whether the activity detail is currently shown inline on the card. */
   activityExpanded?: boolean;
+  /** Signature of the TODO list last rendered in the card (change detection). */
+  lastTodosSignature?: string;
+  /** Turn in which the TODO list last changed; the checklist only shows then. */
+  todosChangedTurn?: number;
   /** Timestamp of the first streamed token of the current turn (ms). */
   turnFirstStreamedAt?: number;
   lastContextTokens?: number;
