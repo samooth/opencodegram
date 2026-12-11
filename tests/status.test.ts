@@ -490,6 +490,17 @@ describe("todo checklist in the card", () => {
   });
 });
 
+describe("tool stats zero counters", () => {
+  test("omits every per-type counter that is zero", async () => {
+    const { renderToolStats } = await import("../src/status-render.js");
+    const line = renderToolStats([
+      { id: "1", name: "bash", status: "success" },
+      { id: "2", name: "read", status: "success" },
+    ]);
+    expect(line).toBe("🔧 2 · ⚡1 · 📖1");
+  });
+});
+
 describe("tool stats robustness", () => {
   test("does not throw on plain-text tool input", () => {
     const stats = renderToolStats([

@@ -455,17 +455,17 @@ export function renderToolStats(details: ChatSession["toolCallDetails"]): string
     }
   };
   const bus = count((d) => isBusCallText(busCode(d.input)) || /^bus[_-]/i.test(d.name || ""));
-  const parts = [
-    `🔧 ${visible.length}`,
-    `⚡${count(n("shell"))}`,
-    `📖${count(n("read"))}`,
-    `✏️${count(n("edit"))}`,
-    `🧩${skills}`,
-    `📨${bus}`,
-    `🌐${count(n("fetch"))}`,
-    `🔍${count(n("search"))}`,
-  ];
-  if (failed) parts.push(`❌${failed}`);
+  // Only real counts: a row of "0" icons is noise (e.g. no bus traffic).
+  const parts = [`🔧 ${visible.length}`];
+  const add = (icon: string, value: number): void => { if (value) parts.push(`${icon}${value}`); };
+  add("⚡", count(n("shell")));
+  add("📖", count(n("read")));
+  add("✏️", count(n("edit")));
+  add("🧩", skills);
+  add("📨", bus);
+  add("🌐", count(n("fetch")));
+  add("🔍", count(n("search")));
+  add("❌", failed);
   return parts.join(" · ");
 }
 
