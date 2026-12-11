@@ -731,6 +731,39 @@ describe("live streaming sections", () => {
   });
 });
 
+describe("minimal live card", () => {
+  test("while working shows the last thought and tool stats, not the shell", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, ...PRESET_SETTINGS.minimal }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+    const { createTurnActivity, recordThought, recordTool } = await import("../src/activity.js");
+    const activity = createTurnActivity();
+    recordThought(activity, "pensando en lo importante", { at: 1000 });
+    recordTool(activity, "bash", "bun test", { at: 2000 });
+    const s = makeSession({
+      statusFinished: false,
+      activity,
+      activityExpanded: false,
+      thoughtsCollapsed: true,
+      toolCallDetails: [{ id: "1", name: "bash", input: JSON.stringify({ command: "bun test" }), status: "running" }],
+    } as any);
+
+    await status.publishCard(7, s);
+
+    const top = published[0]?.extraTop ?? "";
+    const bottom = published[0]?.extraBottom ?? "";
+    expect(top).toContain("pensando en lo importante");
+    expect(top).not.toContain("Shell");
+    expect(bottom).toContain("🔧 1");
+  });
+});
+
 describe("minimal card", () => {
   test("shows the final answer in full instead of a trimmed page", async () => {
     const { createTranscriptManager } = await import("../src/transcriptmanager.js");

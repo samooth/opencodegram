@@ -38,6 +38,9 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
     cardVerbosity: "low",
     showThinking: false,
     showTools: false,
+    // No shell block while working: the card keeps the last thought plus the
+    // tool stats line at the bottom.
+    showShell: false,
     showCot: false,
     showLatestThought: false,
     showLatestTool: false,
