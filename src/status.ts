@@ -450,8 +450,17 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       if (!(compact && s.statusFinished) || html.length <= 650 || answerInStrip) return html;
       return clampText(html, 650).replace(/\n…$/, "");
     };
+    // Tool stats line for paths that do not build the full strip: every mode
+    // must keep the calls visible at the bottom.
+    const statsTail = (): string => {
+      const stats = renderToolStats(s.toolCallDetails);
+      const cardId = s.transcriptMessageId ?? s.statusMessageId;
+      const suffix = debugTraceEnabled && cardId ? ` · #${cardId}` : "";
+      const text = `${stats}${suffix}`;
+      return text ? `<p><i>${text}</i></p>` : "";
+    };
     if (reading) {
-      await transcript.publish(chatId, s, { ...s.cardView, extraTop: "", working: false, sectionsExpanded: settings.sectionsExpanded });
+      await transcript.publish(chatId, s, { ...s.cardView, extraTop: "", extraBottom: statsTail(), working: false, sectionsExpanded: settings.sectionsExpanded });
     } else if (s.statusFinished) {
       await transcript.publish(chatId, s, {
         ...s.cardView,

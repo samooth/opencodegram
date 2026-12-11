@@ -875,3 +875,28 @@ describe("todo checklist freshness", () => {
     expect(published[2].extraTop).toContain("Tarea B");
   });
 });
+
+describe("tool stats visibility", () => {
+  test("reading mode still shows the tool stats at the bottom", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+    const s = makeSession({
+      readingMode: true,
+      toolCallDetails: [
+        { id: "1", name: "read", status: "success" },
+        { id: "2", name: "bash", status: "success" },
+      ],
+    } as any);
+
+    await status.publishCard(7, s);
+
+    expect(published[0]?.extraBottom ?? "").toContain("🔧 2");
+  });
+});
