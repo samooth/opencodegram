@@ -158,6 +158,7 @@ const handleSessionReasoningStarted: EventHandler = async (event, deps) => {
   if (!s) return;
   // Preserve earlier reasoning across multiple reasoning blocks in one turn.
   if (s.reasoningBuffer.trim()) s.reasoningBuffer += "\n\n---\n\n";
+  s.reasoningOpenDelta = "";
   if (s.activity) {
     closeThoughts(s.activity);
     recordThought(s.activity, "");
@@ -176,14 +177,52 @@ const handleSessionReasoningDelta: EventHandler = async (event, deps) => {
   if (!s) return;
   // Discard reasoning deltas from a turn that already ended: OpenCode may
   // still be streaming the previous answer when a new prompt starts.
-  const gen = s.turnGeneration ?? 0;
   const deltaAid = e.data?.assistantMessageID as string | undefined;
   if (deltaAid && s.lastFinalMessageId && deltaAid === s.lastFinalMessageId) return;
   const delta = String(e.data?.delta ?? "");
-  if (gen !== (s.turnGeneration ?? 0)) return;
   s.reasoningBuffer += delta;
+  s.reasoningOpenDelta = (s.reasoningOpenDelta ?? "") + delta;
   if (s.activity && delta) recordThoughtDelta(s.activity, delta);
   updateStatus(chatId, s).catch((err) => console.warn("[events]", err?.message ?? err));
+};
+
+/**
+ * OpenCode 2.4.5 mostly sends reasoning as `started` + `ended` (the full text
+ * of the part), with only a few incremental deltas. Ignoring `ended` left the
+ * thoughts empty on the card.
+ */
+const handleSessionReasoningEnded: EventHandler = async (event, deps) => {
+  const { store, updateStatus } = deps;
+  const { findSessionById, resolveChatId } = store;
+  const e = event as { type: string; data?: Record<string, unknown> };
+  const sessionId = e.data?.sessionID as string | undefined;
+  const s = sessionId ? findSessionById(sessionId) : undefined;
+  if (!s) return;
+  const text = String(e.data?.text ?? "").trim();
+  if (text) {
+    const streamed = s.reasoningOpenDelta ?? "";
+    if (streamed && s.reasoningBuffer.endsWith(streamed)) {
+      // Replace the streamed fragment with the authoritative full text.
+      s.reasoningBuffer = s.reasoningBuffer.slice(0, -streamed.length) + text;
+    } else if (!s.reasoningBuffer.includes(text)) {
+      const base = s.reasoningBuffer.replace(/\n\n---\n\n$/, "");
+      s.reasoningBuffer = base.trim() ? `${base}\n\n---\n\n${text}` : text;
+    }
+    if (s.activity) {
+      const open = s.activity.openThoughtId !== undefined
+        ? s.activity.entries.find((entry) => entry.id === s.activity!.openThoughtId)
+        : undefined;
+      if (open) {
+        if (open.detail.trim().length < text.length) open.detail = text;
+      } else {
+        recordThought(s.activity, text);
+      }
+    }
+  }
+  s.reasoningOpenDelta = "";
+  if (s.activity) closeThoughts(s.activity);
+  const chatId = resolveChatId(sessionId);
+  if (chatId !== undefined) updateStatus(chatId, s).catch((err) => console.warn("[events]", err?.message ?? err));
 };
 
 /** Skill activation: show it in the virtual shell like any other tool. */
@@ -1565,6 +1604,7 @@ export const eventHandlers = new Map<string, EventHandler>([
   ["session.text.started", handleSessionTextStarted],
   ["session.reasoning.started", handleSessionReasoningStarted],
   ["session.reasoning.delta", handleSessionReasoningDelta],
+  ["session.reasoning.ended", handleSessionReasoningEnded],
   ["session.skill.activated", handleSessionSkillActivated],
   ["session.tool.input.started", handleSessionToolInputStarted],
   ["session.tool.called", handleSessionToolCalled],

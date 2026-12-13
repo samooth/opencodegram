@@ -289,7 +289,8 @@ export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbo
 
   // Every thought of the turn goes into ONE native collapsible blockquote, so
   // the user taps to read them instead of scrolling a wall of text.
-  const thoughts = visible.filter((e) => e.kind === "thought");
+  // A thought with no text renders as a bare header with a duration: noise.
+  const thoughts = visible.filter((e) => e.kind === "thought" && e.detail.trim());
   if (thoughts.length) {
     const thoughtStatus = (t: ActivityEntry) => expanded
       ? (t.ok === true ? " ✅" : t.ok === false ? " ❌" : t.open ? " ⏳" : "")

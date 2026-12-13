@@ -15,6 +15,8 @@ export type ChatSession = {
   model?: { id: string; providerID: string; variant?: string };
   buffer: string;
   reasoningBuffer: string;
+  /** Delta text accumulated for the current reasoning part (reasoning.ended replaces it with the full text). */
+  reasoningOpenDelta?: string;
   toolCalls: string[];
   toolCallDetails: Array<{ id: string; name: string; input?: string; output?: string; status?: string }>;
   typingTimer?: ReturnType<typeof setInterval>;

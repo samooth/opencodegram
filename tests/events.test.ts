@@ -363,6 +363,42 @@ describe("one message per turn", () => {
   });
 });
 
+describe("reasoning text delivery", () => {
+  function reasoningSession(store: any) {
+    const session = {
+      sessionId: "ses_reason", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false,
+      targetChatId: 100, activity: undefined as any,
+    } as any;
+    store.sessionsById.set("ses_reason", session);
+    store.chatBySession.set("ses_reason", 100);
+    return session;
+  }
+
+  test("reasoning.ended fills the thought and the reasoning buffer", async () => {
+    const { deps, store } = makeDeps();
+    const { createTurnActivity } = await import("../src/activity.js");
+    const session = reasoningSession(store);
+    session.activity = createTurnActivity();
+    await handleEvent({ type: "session.reasoning.started", data: { sessionID: "ses_reason", assistantMessageID: "m1", ordinal: 0 } }, deps);
+    await handleEvent({ type: "session.reasoning.ended", data: { sessionID: "ses_reason", assistantMessageID: "m1", ordinal: 0, text: "PENSAMIENTO COMPLETO" } }, deps);
+    const thought = session.activity.entries.find((e: any) => e.kind === "thought");
+    expect(thought?.detail).toContain("PENSAMIENTO COMPLETO");
+    expect(session.reasoningBuffer).toContain("PENSAMIENTO COMPLETO");
+  });
+
+  test("ended replaces the streamed fragment instead of duplicating it", async () => {
+    const { deps, store } = makeDeps();
+    const { createTurnActivity } = await import("../src/activity.js");
+    const session = reasoningSession(store);
+    session.activity = createTurnActivity();
+    await handleEvent({ type: "session.reasoning.started", data: { sessionID: "ses_reason", assistantMessageID: "m1", ordinal: 0 } }, deps);
+    await handleEvent({ type: "session.reasoning.delta", data: { sessionID: "ses_reason", assistantMessageID: "m1", ordinal: 0, delta: "PENSAMIENTO " } }, deps);
+    await handleEvent({ type: "session.reasoning.ended", data: { sessionID: "ses_reason", assistantMessageID: "m1", ordinal: 0, text: "PENSAMIENTO COMPLETO" } }, deps);
+    expect(session.reasoningBuffer).toBe("PENSAMIENTO COMPLETO");
+    expect(session.reasoningBuffer).not.toContain("---");
+  });
+});
+
 describe("model capture in stats", () => {
   test("captures model from the assistant message when session has no model", async () => {
     const { deps, store } = makeDeps();

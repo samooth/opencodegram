@@ -360,3 +360,14 @@ describe("thoughts in detailed mode", () => {
     expect(collapsed).toContain("<blockquote expandable>💭");
   });
 });
+
+describe("empty thoughts", () => {
+  test("a thought without detail is not rendered as a bare header", () => {
+    const a = createTurnActivity();
+    recordThought(a, "", { at: 1000 });
+    closeOpen(a, 2000);
+    const out = renderActivity(a, "high", true, 3000, true, false);
+    expect(out).not.toContain("Pensamientos (1)");
+    expect(out).not.toContain("💭 <b>Pensamiento</b>");
+  });
+});
