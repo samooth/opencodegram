@@ -326,3 +326,21 @@ describe("turn activity counters", () => {
     expect(out).toContain("Pensamiento</b> · 500ms");
   });
 });
+
+describe("thoughts survive the activity trimming", () => {
+  test("a busy turn keeps the thoughts block in detailed mode", () => {
+    const a = createTurnActivity();
+    recordThought(a, "PENSAMIENTO CLAVE", { at: 1000 });
+    for (let i = 0; i < 39; i++) recordTool(a, "bash", `echo comando ${i} ${"x".repeat(80)}`, { at: 2000 + i });
+    const html = renderActivity(a, "high", false, 5000, true, false);
+    expect(html).toContain("PENSAMIENTO CLAVE");
+  });
+
+  test("a very long turn does not evict thoughts from the entry window", () => {
+    const a = createTurnActivity();
+    recordThought(a, "PENSAMIENTO PERSISTENTE", { at: 1000 });
+    for (let i = 0; i < 60; i++) recordTool(a, "read", `archivo-${i}.ts`, { at: 2000 + i });
+    expect(a.entries.some((e) => e.kind === "thought" && e.detail.includes("PENSAMIENTO PERSISTENTE"))).toBe(true);
+    expect(a.entries.length).toBeLessThanOrEqual(40);
+  });
+});

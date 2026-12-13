@@ -71,6 +71,14 @@ function labelFor(name: string, kind: ActivityKind): string {
 }
 
 function trim(a: TurnActivity): void {
+  // Thoughts are what the user reads back later: evict the oldest tools first
+  // and only drop thoughts when everything else is gone.
+  let excess = a.entries.length - MAX_ENTRIES;
+  for (let i = 0; i < a.entries.length && excess > 0;) {
+    if (a.entries[i].kind === "thought") { i++; continue; }
+    a.entries.splice(i, 1);
+    excess--;
+  }
   if (a.entries.length > MAX_ENTRIES) a.entries.splice(0, a.entries.length - MAX_ENTRIES);
 }
 
@@ -354,9 +362,14 @@ export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbo
           ? `<blockquote expandable>${b.head}${b.detail}</blockquote>`
           : `<blockquote>${b.head}</blockquote>`;
   const renderBody = (bs: ActivityBlock[]) => bs.map(renderBlock).join("\n");
-  const budget = expanded ? 1800 : 1400;
+  // Detailed mode gets more room, and the thoughts block is the last thing
+  // trimmed: it used to disappear first as soon as a turn had many tools.
+  const budget = expanded ? (verbosity === "high" ? 3000 : 1800) : 1400;
   let kept = blocks;
-  while (kept.length > 1 && renderBody(kept).length > budget) kept = kept.slice(1);
+  while (kept.length > 1 && renderBody(kept).length > budget) {
+    const dropAt = kept.findIndex((b) => !b.head.startsWith("💭"));
+    kept = dropAt >= 0 ? kept.filter((_, k) => k !== dropAt) : kept.slice(1);
+  }
   if (kept.length !== blocks.length) kept = [{ head: "<i>Más entradas anteriores</i>", detail: "" }, ...kept];
 
   return renderBody(kept);
