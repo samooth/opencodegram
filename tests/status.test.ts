@@ -462,7 +462,11 @@ describe("finished card collapses reasoning regardless of profile", () => {
     // No expanded detail marker (▴) in the finished card.
     expect(html).not.toContain("▴");
     expect(html).toMatch(/data="block:done:reasoning:/);
-    expect(html).toMatch(/<blockquote expandable>💭 Pensamientos/);
+    // Detailed profile: the thought text is readable, not trapped behind the
+    // client's collapsed preview.
+    expect(html).toContain("💭 Pensamientos");
+    expect(html).toContain("pensamiento detallado del modelo");
+    expect(html).not.toContain("<blockquote expandable>💭");
   });
 });
 

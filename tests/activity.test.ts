@@ -195,7 +195,8 @@ describe("turn activity counters", () => {
     const out = renderActivity(a, "high", false, 1100, true);
     expect(out).toContain("<p>");
     expect(out).toContain("texto visible");
-    expect(out).toContain("<blockquote expandable>");
+    expect(out).not.toContain("<blockquote expandable>");
+    expect(out).toContain("<blockquote>");
   });
 
   test("collapsed mode keeps one block per row", () => {
@@ -295,7 +296,7 @@ describe("turn activity counters", () => {
     const expanded = renderActivity(a, "high", false, 1100, true);
     expect(collapsed).toContain("<blockquote expandable>");
     expect(collapsed).toContain("texto del pensamiento");
-    expect(expanded).toContain("<blockquote expandable>");
+    expect(expanded).not.toContain("<blockquote expandable>");
     expect(expanded).toContain("texto del pensamiento");
   });
 
@@ -342,5 +343,20 @@ describe("thoughts survive the activity trimming", () => {
     for (let i = 0; i < 60; i++) recordTool(a, "read", `archivo-${i}.ts`, { at: 2000 + i });
     expect(a.entries.some((e) => e.kind === "thought" && e.detail.includes("PENSAMIENTO PERSISTENTE"))).toBe(true);
     expect(a.entries.length).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("thoughts in detailed mode", () => {
+  test("expanded thoughts are a plain blockquote so their text is visible", () => {
+    const a = createTurnActivity();
+    recordThought(a, "primer pensamiento", { at: 1000 });
+    recordThought(a, "segundo pensamiento", { at: 2000 });
+    const expanded = renderActivity(a, "high", false, 3000, true, false);
+    expect(expanded).toContain("primer pensamiento");
+    expect(expanded).toContain("segundo pensamiento");
+    expect(expanded).not.toContain("<blockquote expandable>💭");
+    // Collapsed keeps the native expandable affordance.
+    const collapsed = renderActivity(a, "high", false, 3000, false, false);
+    expect(collapsed).toContain("<blockquote expandable>💭");
   });
 });

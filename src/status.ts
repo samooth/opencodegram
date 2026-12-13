@@ -289,7 +289,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
       if (!tc) {
         // Keep the actual thought text. "low" verbosity used here made
         // detailCap = 0, so toggling back showed only labels with no content.
-        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), false, settings.showTools);
+        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.thoughtsDoneCollapsed !== true, settings.showTools);
         if (doneActivity) lines.push(clampText(doneActivity, 8000).replace(/\n…$/, ""));
       } else {
         const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
@@ -913,7 +913,7 @@ ${esc(cot)}</blockquote>`);
     if (!settings.compactFinal) {
       if (settings.showThinking || settings.showLatestThought) {
         // Finished card: detail always collapsed, independent of the profile.
-        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), false, settings.showTools);
+        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), target.thoughtsDoneCollapsed !== true, settings.showTools);
         if (activityBlock) lines.push(activityBlock);
       }
       if (inlineThinking && settings.showThinking && !target.stopped && target.reasoningBuffer.trim()) {

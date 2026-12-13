@@ -355,7 +355,11 @@ export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbo
   // global "▾ Detalles" toggle.
   const renderBlock = (b: ActivityBlock): string =>
     b.expandable
-      ? `<blockquote expandable>${b.head}${b.detail}</blockquote>`
+      ? expanded
+        // Expanded (detailed mode): plain quote, so the text is visible
+        // without the client's collapsed preview.
+        ? `<blockquote>${b.head}${b.detail}</blockquote>`
+        : `<blockquote expandable>${b.head}${b.detail}</blockquote>`
       : expanded
         ? `<blockquote>${b.head}${b.detail}</blockquote>`
         : b.detail
