@@ -3,6 +3,15 @@ import { z } from "zod";
 const schema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().min(10, "TELEGRAM_BOT_TOKEN is required"),
   OPENCODE_BASE_URL: z.string().url().default("http://127.0.0.1:49374"),
+  /**
+   * Backend the daemon talks to. `opencode` is the upstream server; `kilo` is
+   * KiloCode (`kilo serve`), an OpenCode fork that speaks the same API; and
+   * `opencodex` is the open-codex fork at /jardin/gh-samooth/open-codex, whose
+   * own `serve` has a different API (see docs/SETUP.md).
+   */
+  AGENT_BACKEND: z.enum(["opencode", "kilo", "opencodex"]).default("opencode"),
+  KILO_BASE_URL: z.string().url().optional(),
+  OPENCODEX_BASE_URL: z.string().url().optional(),
   OPENCODE_DIRECTORY: z.string().optional(),
   REPOS_DIRECTORY: z.string().optional(),
   REPOS_DIR: z.string().optional(),
@@ -44,8 +53,6 @@ const schema = z.object({
   WEBHOOK_SECRET: z.string().optional(),
   WEBHOOK_PORT: z.coerce.number().int().positive().default(8443),
   WEBHOOK_PATH: z.string().default("/telegram/webhook"),
-  AGENT_BACKEND: z.enum(["opencode", "opencodex"]).default("opencode"),
-  OPENCODEX_BASE_URL: z.string().url().optional(),
   VOICE_TRANSCRIBER: z.string().optional(),
   VOICE_TRANSCRIBER_ARGS: z.string().optional(),
   VOICE_TRANSCRIPTION_LANGUAGE: z.string().optional(),
@@ -95,4 +102,18 @@ export function getReposDirectory(config: Partial<Config> | Record<string, unkno
     (c.OPENCODE_REPOS_DIRECTORY as string | undefined) ??
     (c.OPENCODE_REPOS_DIR as string | undefined)
   );
+}
+/** Default OpenCode-compatible server URL when none is configured. */
+export const DEFAULT_AGENT_BASE_URL = "http://127.0.0.1:49374";
+
+/**
+ * Base URL of the configured agent backend. KiloCode and open-codex are
+ * OpenCode-shaped servers started separately, so each can have its own port;
+ * OPENCODE_BASE_URL is the shared fallback.
+ */
+export function resolveAgentBaseUrl(config: Partial<Config> | Record<string, unknown> | undefined): string {
+  const c = (config ?? {}) as Record<string, unknown>;
+  const backend = c.AGENT_BACKEND;
+  const specific = backend === "kilo" ? c.KILO_BASE_URL : backend === "opencodex" ? c.OPENCODEX_BASE_URL : undefined;
+  return String(specific ?? c.OPENCODE_BASE_URL ?? DEFAULT_AGENT_BASE_URL);
 }

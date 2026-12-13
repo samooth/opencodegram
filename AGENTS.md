@@ -64,9 +64,11 @@ temporales pequeños y límpialos al terminar.
   `REPOS_DIR`, `REPOSITORIES_DIRECTORY`, `REPOSITORIES_DIR`, `PROJECTS_DIRECTORY`,
   `PROJECTS_DIR`, `OPENCODE_REPOS_DIRECTORY`, `OPENCODE_REPOS_DIR` (first one set
   wins, in that order).
-- Reserved but not consumed by any code yet (validated in `config.ts` only):
-  `PILOT_PROJECT`, `AGENT_BACKEND` (`opencode|opencodex`, default `opencode`)
-  and `OPENCODEX_BASE_URL`.
+- Agent backend: `AGENT_BACKEND` (`opencode|kilo|opencodex`, default
+  `opencode`) picks the server the daemon talks to: `kilo` (KiloCode,
+  `kilo serve`, an OpenCode fork with the same API) reads `KILO_BASE_URL`, and
+  `opencodex` (the open-codex fork) reads `OPENCODEX_BASE_URL`; both fall back
+  to `OPENCODE_BASE_URL`. `PILOT_PROJECT` is reserved (no consumer yet).
 - `LOG_LEVEL` (`trace|debug|info|warn|error`, default `info`), `DEBUG`
   (comma-separated categories for `logger.debug`).
 - Rate limits and retries: `AUTO_RETRY_ENABLED` (default `true`),
@@ -199,7 +201,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (624 tests across 55 files):
+`bun test` covers (627 tests across 56 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to

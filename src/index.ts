@@ -2,7 +2,7 @@
 import { mkdirSync, accessSync, constants } from "node:fs";
 import { appendFile, mkdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { loadConfig } from "./config.js";
+import { loadConfig, resolveAgentBaseUrl } from "./config.js";
 import { initLocale } from "./i18n.js";
 import { TelegramClient } from "./telegram.js";
 import { OpenCodeBridge, resolveServerPassword } from "./opencode.js";
@@ -49,7 +49,7 @@ async function main() {
       metrics.inc("chats_dropped");
     }
   };
-  const oc = new OpenCodeBridge(config.OPENCODE_BASE_URL, resolveServerPassword());
+  const oc = new OpenCodeBridge(resolveAgentBaseUrl(config), resolveServerPassword());
 
   const me = await tg.getMe();
   const topicsEnabled = me.has_topics_enabled === true;
