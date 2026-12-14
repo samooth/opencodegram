@@ -906,3 +906,45 @@ describe("callback latency", () => {
     await pending;
   });
 });
+
+describe("linking several sessions in one group topic", () => {
+  test("using a session that already lives in this topic keeps its card", async () => {
+    const deps = makeDeps();
+    const refloated: string[] = [];
+    deps.transcript = { refloat: async (_c: number, cs: any) => { refloated.push(cs.sessionId); } };
+    deps.sessions.syncTopicTitle = async () => {};
+    deps.panels.showStatus = async () => {};
+    deps.sessions.activateSession = async (_c: number, sid: string) => deps.store.sessionsById.get(sid);
+    const a = { sessionId: "ses_a", targetThreadId: 10, threadId: 10, transcriptMessageId: 111, statusMessageId: 111 } as any;
+    deps.store.sessionsById.set("ses_a", a);
+    deps.store.rememberActiveRoute(-100, 10, "ses_a");
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: -100 }, message_thread_id: 10, message_id: 5 }, data: "use:ses_a" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(refloated).toEqual([]);
+    expect(a.transcriptMessageId).toBe(111);
+    expect(a.statusMessageId).toBe(111);
+  });
+
+  test("using a session from another topic still separates its card", async () => {
+    const deps = makeDeps();
+    const refloated: string[] = [];
+    let cleared = false;
+    deps.transcript = { refloat: async (_c: number, cs: any) => { refloated.push(cs.sessionId); cleared = cs.transcriptMessageId === undefined; } };
+    deps.sessions.syncTopicTitle = async () => {};
+    deps.panels.showStatus = async () => {};
+    deps.sessions.activateSession = async (_c: number, sid: string) => deps.store.sessionsById.get(sid);
+    const b = { sessionId: "ses_b", targetThreadId: 20, threadId: 20, transcriptMessageId: 222, statusMessageId: 222 } as any;
+    deps.store.sessionsById.set("ses_b", b);
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: -100 }, message_thread_id: 10, message_id: 5 }, data: "use:ses_b" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(refloated).toEqual(["ses_b"]);
+    // The card was refloated (kept as history) and its ids cleared for a fresh one.
+    expect(cleared).toBe(false);
+    expect(b.transcriptMessageId).toBeUndefined();
+    expect(b.statusMessageId).toBeUndefined();
+  });
+});

@@ -1209,6 +1209,12 @@ export const CALLBACK_DISPATCH: Record<string, CallbackHandler> = {
       // callback's chat/thread (the user's current view).
       const chosen = deps.store.findSessionById(sessionId);
       const targetThread = threadId ?? chosen?.targetThreadId ?? chosen?.threadId ?? deps.store.threadBySession.get(sessionId);
+      // In a group topic a session can stay linked with its own card: only a
+      // session coming from ANOTHER topic needs its card separated. Refloating
+      // a same-topic card detached it, so linking several sessions left only
+      // the last one alive.
+      const previousThread = chosen?.targetThreadId ?? chosen?.threadId ?? deps.store.threadBySession.get(sessionId);
+      const sameTopic = chatId < 0 && targetThread !== undefined && targetThread === previousThread;
       const cs = await deps.sessions.activateSession(chatId, sessionId, true, targetThread);
       // Rename the tab to the connected session (best-effort; works in
       // private threaded chats, silently fails in groups without permission).
@@ -1219,7 +1225,7 @@ export const CALLBACK_DISPATCH: Record<string, CallbackHandler> = {
         // Separate the new session's card from the previous session's card in
         // this topic: refloat so this session gets its OWN message, preserving
         // the old one as static history (no mixing of two sessions in one card).
-        if (deps.transcript?.refloat) {
+        if (!sameTopic && deps.transcript?.refloat) {
           // Keep the previous card as static history. Do NOT publish here: a
           // freshly activated session has no prompt/answer in local state yet,
           // so publishCard would create a second, nearly empty card before
