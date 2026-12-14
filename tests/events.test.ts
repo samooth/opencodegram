@@ -364,6 +364,35 @@ describe("one message per turn", () => {
 });
 
 describe("reasoning text delivery", () => {
+  test("text.ended recovers reasoning parts the stream did not send", async () => {
+    const { deps, store } = makeDeps();
+    const { createTurnActivity } = await import("../src/activity.js");
+    const activity = createTurnActivity();
+    const session = {
+      sessionId: "ses_reason_parts", buffer: "respuesta", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false,
+      targetChatId: 100, promptStartTime: 1000, activity,
+    } as any;
+    store.sessionsById.set("ses_reason_parts", session);
+    store.chatBySession.set("ses_reason_parts", 100);
+    store.lastPromptBySession.set("ses_reason_parts", "haz algo");
+    noteTelegramPrompt("ses_reason_parts", "haz algo");
+    // The provider sends reasoning as message parts only: started/delta/ended
+    // carry no text, exactly what happened with subq-savant.
+    deps.oc.client.session.message.get = async () => ({
+      parts: [
+        { type: "reasoning", text: "PRIMER PENSAMIENTO" },
+        { type: "reasoning", text: "SEGUNDO PENSAMIENTO" },
+        { type: "text", text: "respuesta" },
+      ],
+    });
+
+    await handleEvent({ type: "session.text.ended", data: { sessionID: "ses_reason_parts", assistantMessageID: "msg_r", text: "respuesta" } }, deps);
+
+    expect(session.reasoningBuffer).toContain("PRIMER PENSAMIENTO");
+    expect(session.reasoningBuffer).toContain("SEGUNDO PENSAMIENTO");
+    expect(activity.entries.some((e: any) => e.kind === "thought" && e.detail.includes("SEGUNDO PENSAMIENTO"))).toBe(true);
+  });
+
   function reasoningSession(store: any) {
     const session = {
       sessionId: "ses_reason", buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false,

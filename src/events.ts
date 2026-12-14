@@ -882,6 +882,26 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
         if (resolvedModel && resolvedProvider && s.model?.id !== resolvedModel) {
           s.model = { id: resolvedModel, providerID: resolvedProvider };
         }
+        // Some providers stream reasoning without text (started/ended events
+        // only, no deltas). The message parts are authoritative: recover them
+        // so the turn's thoughts are not lost.
+        const parts = (m as { parts?: Array<{ type?: string; text?: unknown }> })?.parts;
+        const reasoningText = Array.isArray(parts)
+          ? parts
+              .filter((part) => part?.type === "reasoning" && typeof part.text === "string" && part.text.trim())
+              .map((part) => String(part.text).trim())
+              .join("\n\n")
+          : "";
+        if (reasoningText && !s.reasoningBuffer.includes(reasoningText)) {
+          const base = s.reasoningBuffer.replace(/\n\n---\n\n$/, "");
+          s.reasoningBuffer = base.trim() ? `${base}\n\n---\n\n${reasoningText}` : reasoningText;
+          if (s.activity) {
+            const thoughts = s.activity.entries.filter((entry) => entry.kind === "thought");
+            const last = thoughts[thoughts.length - 1];
+            if (last) last.detail = reasoningText;
+            else recordThought(s.activity, reasoningText);
+          }
+        }
       }
     } catch {
       // ignore
