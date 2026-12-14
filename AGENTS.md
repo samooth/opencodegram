@@ -87,8 +87,8 @@ temporales pequeños y límpialos al terminar.
   `data/sessions.log`, see the breadcrumb protocol below).
 
 OpenCode 2.4.5 runs locally. The daemon reads `.env` automatically under Bun.
-The bot's own package version lives in `package.json` (`0.8.4`), tagged as
-`v0.8.4`; OpenCode's version is independent of it.
+The bot's own package version lives in `package.json` (`0.8.5`), tagged as
+`v0.8.5`; OpenCode's version is independent of it.
 
 ## Architecture
 

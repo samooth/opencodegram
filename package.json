@@ -1,6 +1,6 @@
 {
   "name": "opencodegram",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "private": false,
   "type": "module",
   "description": "Remote control plane for OpenCode via Telegram",
