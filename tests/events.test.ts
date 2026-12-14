@@ -363,6 +363,22 @@ describe("one message per turn", () => {
   });
 });
 
+describe("TUI prompts without an in-memory session", () => {
+  test("the prompt and its answer still reach Telegram", async () => {
+    const { deps, store } = makeDeps();
+    const sid = "ses_tui_only";
+    // Bound to the chat, but no ChatSession object in memory (e.g. after a restart).
+    store.rememberDelivery(sid, 100, undefined);
+    deps.settings = { get: () => ({ showTuiPrompts: true, autoArtifacts: false, voiceTranscription: false }) } as any;
+    const sent = (deps.tg as any).sent as string[];
+
+    await handleEvent({ type: "session.inbox.enqueued", data: { sessionID: sid, item: { type: "user", payload: { text: "hola desde la tui" } }, inboxID: "inbox_1" } }, deps);
+    await handleEvent({ type: "session.text.ended", data: { sessionID: sid, assistantMessageID: "msg_tui", text: "respuesta de la tui" } }, deps);
+
+    expect(sent.some((html) => html.includes("respuesta de la tui"))).toBe(true);
+  });
+});
+
 describe("reasoning text delivery", () => {
   test("text.ended recovers reasoning parts the stream did not send", async () => {
     const { deps, store } = makeDeps();

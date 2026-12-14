@@ -201,7 +201,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (630 tests across 56 files):
+`bun test` covers (631 tests across 56 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to

@@ -349,8 +349,10 @@ const handleSessionInbox: EventHandler = async (event, deps) => {
   const { store, tg, settings } = deps;
   const e = event as { type: string; data?: Record<string, unknown> };
   const sid = e.data?.sessionID as string | undefined;
-  const s = sid ? store.findSessionById(sid) : undefined;
-  if (!s) return;
+  if (!sid) return;
+  // No in-memory ChatSession is fine: a TUI prompt must still be noted and
+  // its answer delivered after a restart (the card is created on demand).
+  const s = store.findSessionById(sid);
   const chatId = store.resolveChatId(sid);
   if (chatId === undefined) return;
   const action = e.type.split(".").pop();
@@ -377,8 +379,10 @@ const handleSessionInbox: EventHandler = async (event, deps) => {
       }
       // TUI prompts skip the Telegram message path: without this the turn had
       // no promptStartTime and the footer showed "—" for duration/tok/s/ttft.
-      s.promptStartTime = Date.now();
-      deps.startStatus(chatId, s).catch((err) => console.warn("[events] startStatus (TUI prompt) failed", err?.message ?? err));
+      if (s) {
+        s.promptStartTime = Date.now();
+        deps.startStatus(chatId, s).catch((err) => console.warn("[events] startStatus (TUI prompt) failed", err?.message ?? err));
+      }
       if (publishedTuiPrompts.size > 500) {
         const oldest = publishedTuiPrompts.values().next().value;
         if (oldest) publishedTuiPrompts.delete(oldest);
@@ -386,7 +390,7 @@ const handleSessionInbox: EventHandler = async (event, deps) => {
     }
   }
   // Refresh the card so the "background/inbox" state is visible in place.
-  if (deps.publishCard) await deps.publishCard(chatId, s).catch(() => {});
+  if (s) if (deps.publishCard) await deps.publishCard(chatId, s).catch(() => {});
   logger.debug("events", `[inbox.${action}]`, sid);
 };
 /** Dedupe set for TUI prompts already published (by inboxID). */
