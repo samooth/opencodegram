@@ -17,6 +17,8 @@ export type ChatSession = {
   reasoningBuffer: string;
   /** Delta text accumulated for the current reasoning part (reasoning.ended replaces it with the full text). */
   reasoningOpenDelta?: string;
+  /** The provider sent the reasoning encrypted (no readable text). */
+  reasoningUnavailable?: boolean;
   toolCalls: string[];
   toolCallDetails: Array<{ id: string; name: string; input?: string; output?: string; status?: string }>;
   typingTimer?: ReturnType<typeof setInterval>;

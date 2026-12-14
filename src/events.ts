@@ -790,7 +790,8 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
         if (err?.message) {
           fallbackText = `⚠️ <b>${esc(classifyFailure(err.message).label)}</b>\n<i>${esc(classifyFailure(err.message).hint)}</i>`;
         } else {
-          const content = (m as { parts?: Array<{ type?: string; text?: string }> })?.parts;
+          const raw = m as { content?: Array<{ type?: string; text?: string }>; parts?: Array<{ type?: string; text?: string }> };
+          const content = Array.isArray(raw.content) ? raw.content : raw.parts;
           if (Array.isArray(content)) {
             fallbackText = content.filter((p) => p.type === "text" && typeof p.text === "string").map((p) => p.text!).join("\n\n").trim();
           }
@@ -888,14 +889,23 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
         }
         // Some providers stream reasoning without text (started/ended events
         // only, no deltas). The message parts are authoritative: recover them
-        // so the turn's thoughts are not lost.
-        const parts = (m as { parts?: Array<{ type?: string; text?: unknown }> })?.parts;
+        // so the turn's thoughts are not lost. The SDK exposes them as
+        // `content`; older shapes used `parts`.
+        type MessagePart = { type?: string; text?: unknown; native?: Record<string, unknown> | null };
+        const rawParts = m as { content?: MessagePart[]; parts?: MessagePart[] };
+        const parts: MessagePart[] | undefined = Array.isArray(rawParts.content)
+          ? rawParts.content
+          : Array.isArray(rawParts.parts) ? rawParts.parts : undefined;
         const reasoningText = Array.isArray(parts)
           ? parts
               .filter((part) => part?.type === "reasoning" && typeof part.text === "string" && part.text.trim())
               .map((part) => String(part.text).trim())
               .join("\n\n")
           : "";
+        // A provider can send the reasoning encrypted: there is text to show.
+        if (Array.isArray(parts) && parts.some((part) => part?.type === "reasoning" && !String(part.text ?? "").trim() && part.native?.reasoningEncryptedContent)) {
+          s.reasoningUnavailable = true;
+        }
         if (reasoningText && !s.reasoningBuffer.includes(reasoningText)) {
           const base = s.reasoningBuffer.replace(/\n\n---\n\n$/, "");
           s.reasoningBuffer = base.trim() ? `${base}\n\n---\n\n${reasoningText}` : reasoningText;

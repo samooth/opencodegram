@@ -815,6 +815,42 @@ describe("minimal live card", () => {
   });
 });
 
+describe("encrypted reasoning note", () => {
+  test("the finished card says the provider encrypted the reasoning", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+    const s = makeSession({ statusFinished: true, promptStartTime: Date.now() - 1000, reasoningUnavailable: true } as any);
+
+    await status.publishCard(7, s);
+
+    expect(published[0]?.extraTop ?? "").toContain("cifrado por el proveedor");
+  });
+
+  test("no note when the reasoning was readable", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+    const s = makeSession({ statusFinished: true, promptStartTime: Date.now() - 1000 } as any);
+
+    await status.publishCard(7, s);
+
+    expect(published[0]?.extraTop ?? "").not.toContain("cifrado por el proveedor");
+  });
+});
+
 describe("minimal card", () => {
   test("shows the final answer in full instead of a trimmed page", async () => {
     const { createTranscriptManager } = await import("../src/transcriptmanager.js");

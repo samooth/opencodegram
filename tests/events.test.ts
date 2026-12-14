@@ -379,6 +379,30 @@ describe("TUI prompts without an in-memory session", () => {
   });
 });
 
+describe("encrypted reasoning", () => {
+  test("a reasoning part with encrypted native content marks the turn", async () => {
+    const { deps, store } = makeDeps();
+    const session = {
+      sessionId: "ses_encrypted", buffer: "respuesta", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false,
+      targetChatId: 100, promptStartTime: 1000,
+    } as any;
+    store.sessionsById.set("ses_encrypted", session);
+    store.chatBySession.set("ses_encrypted", 100);
+    store.lastPromptBySession.set("ses_encrypted", "haz algo");
+    noteTelegramPrompt("ses_encrypted", "haz algo");
+    deps.oc.client.session.message.get = async () => ({
+      content: [
+        { type: "reasoning", text: "", native: { itemId: "rs_1", reasoningEncryptedContent: "rt1.0.cifrado" } },
+        { type: "text", text: "respuesta" },
+      ],
+    });
+
+    await handleEvent({ type: "session.text.ended", data: { sessionID: "ses_encrypted", assistantMessageID: "msg_e", text: "respuesta" } }, deps);
+
+    expect(session.reasoningUnavailable).toBe(true);
+  });
+});
+
 describe("reasoning text delivery", () => {
   test("text.ended recovers reasoning parts the stream did not send", async () => {
     const { deps, store } = makeDeps();

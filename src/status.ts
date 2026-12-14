@@ -163,6 +163,8 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     }
     // 🧠 Razonamiento (live reasoning buffer, streamed from the model).
     const liveReasoning = stripAgentMonologue(s.reasoningBuffer.trim());
+    const reasoningNote = "🔒 <i>Razonamiento no disponible: cifrado por el proveedor.</i>";
+    if (settings.showThinking && s.reasoningUnavailable && !liveReasoning) lines.push(reasoningNote);
     if (settings.showThinking && liveReasoning) {
       const collapsed = s.reasoningCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:reasoning:${s.sessionId}">🧠 Razonamiento ${collapsed ? "▸" : "▾"}</tg-button></tg-button-row>`);
@@ -299,6 +301,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
 
     // 2) Razonamiento (collapsed, below Pensamiento).
     const reasoning = lastReasoning(s);
+    if (settings.showThinking && s.reasoningUnavailable && !reasoning) lines.push("🔒 <i>Razonamiento no disponible: cifrado por el proveedor.</i>");
     if (settings.showThinking && reasoning) {
       const rc = s.reasoningDoneCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:reasoning:${s.sessionId}">🧠 Razonamiento ${rc ? "▸" : "▾"}</tg-button></tg-button-row>`);
@@ -549,6 +552,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     s.lastFinalSentAt = undefined;
     s.lastFinalSeparatedPromptStart = undefined;
     s.textEndedHandled = undefined;
+    s.reasoningUnavailable = undefined;
     // Keep the previous final-answer message id for rapid-final editing; do
     // not delete it here (deleting on new turn surprised users and removed
     // content they wanted to keep). The new turn's card starts fresh via
