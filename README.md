@@ -44,7 +44,7 @@ action is reachable from a button, so typing slash commands is optional.
   (default) | `webdev` | `zig` | `go` | `rust` | `full`; `latest=minimal`.
   Base PDF tools; Playwright/Chromium + optional Browse in `webdev`/`full`;
   pinned Zig+ZLS, Go, Rust, or everything in their flavors. OpenCode pinned to
-  2.4.5.
+  2.5.1.
 - **MCP events & tasks** — experimental MCP events, a 🤖 block listing each
   subagent session (ID, title, busy state), the OpenCode `todo` checklist, and
   agent-bus calls grouped in one collapsible 📨 agent-bus section.
