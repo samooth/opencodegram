@@ -101,6 +101,11 @@ export function resolveServerPassword(): string | undefined {
   }
 }
 
+/** Sessions per page when listing: one page covers every active session today. */
+const SESSION_LIST_LIMIT = 500;
+/** Safety bound for the pagination loop (500 sessions per page). */
+const SESSION_LIST_MAX_PAGES = 20;
+
 export class OpenCodeBridge {
   readonly client;
   private sessionListCache: { data: unknown[]; expires: number } | null = null;
@@ -154,10 +159,26 @@ export class OpenCodeBridge {
   async listSessionsCached(ttlMs = SESSION_LIST_CACHE_TTL_MS): Promise<unknown[]> {
     const now = Date.now();
     if (this.sessionListCache && this.sessionListCache.expires > now) return this.sessionListCache.data;
-    const res = await this.client.session.list({ limit: 100, order: "desc", archived: false });
-    const data = (((res as { data?: unknown })?.data ?? (Array.isArray(res) ? res : [])) as unknown[]);
-    this.sessionListCache = { data, expires: now + ttlMs };
-    return data;
+    // Read every page: the server caps a page, and a single 100-item page hid
+    // the repositories whose sessions were older than the newest ones.
+    const all: unknown[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < SESSION_LIST_MAX_PAGES; page++) {
+      const res = await this.client.session.list({ limit: SESSION_LIST_LIMIT, order: "desc", archived: false, ...(cursor ? { cursor } : {}) });
+      const data = (((res as { data?: unknown })?.data ?? (Array.isArray(res) ? res : [])) as unknown[]);
+      if (!data.length) break;
+      for (const session of data) {
+        const id = (session as { id?: string })?.id;
+        if (id && seen.has(id)) continue;
+        if (id) seen.add(id);
+        all.push(session);
+      }
+      cursor = (res as { cursor?: { next?: string | null } })?.cursor?.next ?? undefined;
+      if (!cursor) break;
+    }
+    this.sessionListCache = { data: all, expires: now + ttlMs };
+    return all;
   }
 
   invalidateModelCache(): void {

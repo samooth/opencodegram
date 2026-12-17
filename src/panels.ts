@@ -201,7 +201,14 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     const routeActive = new Set((getActiveSessions?.(chatId, threadId) ?? []).map((s) => s.sessionId));
     const hereFirst = (x: SessionRow): number => (x.id && routeActive.has(String(x.id)) ? 0 : 1);
     filtered = [...filtered].sort((a, b) => hereFirst(a) - hereFirst(b) || updatedOf(b) - updatedOf(a) || folderOf(a).localeCompare(folderOf(b)) || (a.title ?? "").localeCompare(b.title ?? ""));
-    const folders = [...new Set(filtered.map(folderOf))].sort((a, b) => a.localeCompare(b));
+    // Folders (repositories) from the most recently used first, so the repo
+    // you just worked in is the first button, not buried alphabetically.
+    const latestByFolder = new Map<string, number>();
+    for (const session of filtered) {
+      const folder = folderOf(session);
+      latestByFolder.set(folder, Math.max(latestByFolder.get(folder) ?? 0, updatedOf(session)));
+    }
+    const folders = [...latestByFolder.keys()].sort((a, b) => (latestByFolder.get(b)! - latestByFolder.get(a)!) || a.localeCompare(b));
     view.folders = folders;
     if (_opts?.folderIndex !== undefined) view.folder = folders[_opts.folderIndex];
 

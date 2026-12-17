@@ -189,3 +189,17 @@ describe("status card as a session router", () => {
     expect(data).toContain("panel:sessions");
   });
 });
+
+describe("sessions folder order", () => {
+  test("folders go from the most recently used", async () => {
+    const sessions = [
+      { id: "ses_a", title: "a", directory: "/repos/alpha", time: { updated: 1000 } },
+      { id: "ses_b", title: "b", directory: "/repos/beta", time: { updated: 5000 } },
+      { id: "ses_c", title: "c", directory: "/repos/gamma", time: { updated: 3000 } },
+    ];
+    const { panels, sent } = makeDeps(sessions);
+    await panels.showSessions(123, 0);
+    const labels = sent[0][2].reply_markup.inline_keyboard.flat().map((b: any) => b.text).filter((t: string) => t.startsWith("📁"));
+    expect(labels).toEqual(["📁 beta", "📁 gamma", "📁 alpha"]);
+  });
+});
