@@ -191,10 +191,13 @@ export function parseResetHint(message: string, now = Date.now()): ResetHint | u
     const at = Date.parse(iso[1]);
     if (Number.isFinite(at)) return { at, delayMs: Math.max(0, at - now) };
   }
-  const clock = msg.match(/\bresets?\s+at\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/i);
+  const clock = msg.match(/\bresets?\s+at\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?/i);
   if (clock) {
+    let hour = Number(clock[1]);
+    const meridiem = (clock[4] ?? "").toLowerCase().replace(/\./g, "");
+    if (meridiem) hour = (hour % 12) + (meridiem === "pm" ? 12 : 0);
     const d = new Date(now);
-    d.setHours(Number(clock[1]), Number(clock[2]), Number(clock[3] ?? 0), 0);
+    d.setHours(hour, Number(clock[2]), Number(clock[3] ?? 0), 0);
     let at = d.getTime();
     if (at <= now) at += 86_400_000; // already past today: tomorrow
     return { at, delayMs: at - now };

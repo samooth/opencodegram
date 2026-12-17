@@ -113,6 +113,10 @@ describe("rate-limit reset hints", () => {
     const base = new Date(2026, 11, 17, 12, 0).getTime();
     expect(parseResetHint("reset at 13:15", base)?.delayMs).toBe(75 * 60_000);
     expect(parseResetHint("reset at 11:00", base)?.delayMs).toBe(23 * 60 * 60_000);
+    // 12-hour clock with AM/PM, as the provider writes it.
+    const evening = new Date(2026, 11, 17, 22, 0).getTime();
+    expect(parseResetHint("You've used today's free messages. They reset at 11:13 PM.", evening)?.delayMs).toBe(73 * 60_000);
+    expect(parseResetHint("reset at 12:05 AM", evening)?.delayMs).toBe(125 * 60_000);
   });
 
   test("no hint when the message carries no time", () => {
