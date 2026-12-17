@@ -193,7 +193,9 @@ export const DEFAULT_SETTINGS: ChatSettings = {
   autoTopicTitle: true,
   sessionNameInMessages: true,
   showSessionNameInStatus: true,
-  cardBehavior: "fixed",
+  // New card per turn (previous one kept as history): the card always lands
+  // below the latest prompt instead of being edited forever in place.
+  cardBehavior: "refloat_keep",
   displayMode: "flexible",
   longAnswerDelivery: "auto",
   longAnswerThreshold: 1800,

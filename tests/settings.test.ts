@@ -53,17 +53,17 @@ describe("SettingsStore", () => {
 
   test("supports cardBehavior including preserve mode", () => {
     const store = new SettingsStore(dataDir);
-    expect(store.get(100).cardBehavior).toBe("fixed");
+    expect(store.get(100).cardBehavior).toBe("refloat_keep");
     expect(store.set(100, "cardBehavior", "refloat").cardBehavior).toBe("refloat");
     expect(store.set(100, "cardBehavior", "refloat_keep").cardBehavior).toBe("refloat_keep");
     const reloaded = new SettingsStore(dataDir);
     expect(reloaded.get(100).cardBehavior).toBe("refloat_keep");
   });
 
-  test("normalizes unknown cardBehavior to fixed", () => {
+  test("normalizes unknown cardBehavior to the default", () => {
     const store = new SettingsStore(dataDir);
     (store as any).settings.set(100, { cardBehavior: "bogus" });
-    expect(store.get(100).cardBehavior).toBe("fixed");
+    expect(store.get(100).cardBehavior).toBe("refloat_keep");
   });
 
   test("style presets are persisted per chat and normalize unknown names", () => {
