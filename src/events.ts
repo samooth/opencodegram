@@ -18,7 +18,7 @@ import type { TodoItem } from "./todos.js";
 const MAX_ARTIFACT_CANDIDATES = 20;
 const MAX_ARTIFACTS = 5;
 import { formatBytes, MAX_DOCUMENT_BYTES, prepareDocument } from "./files/index.js";
-import { cancelAutoRetry, classifyFailure, decideRetry, dispatchRetry, noteTurnCompleted, updateRetryPrompt } from "./autoretry.js";
+import { cancelAutoRetry, classifyFailure, decideRetry, dispatchRetry, noteTurnCompleted, parseResetHint, updateRetryPrompt } from "./autoretry.js";
 import type { TranscriptManager } from "./transcriptmanager.js";
 import { renderResourceBlock } from "./resources.js";
 import { recordTurnStatFromSession } from "./stats.js";
@@ -1265,6 +1265,7 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
     // classifier keeps deterministic errors (auth/model/context) out of the
     // retry loop while letting rate limits and 5xx/network failures back in.
     const failure = classifyFailure(msg);
+    const reset = parseResetHint(msg);
     if (failure.ocAlreadyRetrying) {
       logger.info("events", "execution.failed.oc_retrying", { sessionId, msg: msg.slice(0, 120) });
     }
@@ -1282,7 +1283,7 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
     // Retry only prompts sent by this process and only up to
     // AUTO_RETRY_MAX_ATTEMPTS. Stale prompts restored from disk are ignored.
     const decision = autoRetry && failure.retryable && !failure.ocAlreadyRetrying && sessionId && promptForRetry
-      ? decideRetry(sessionId as string, promptForRetry as string, config)
+      ? decideRetry(sessionId as string, promptForRetry as string, config, reset?.delayMs)
       : ({ action: "none" } as const);
 
     if (decision.action === "retry") {
@@ -1340,7 +1341,8 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
         await oc.prompt(sid, latestPrompt);
       });
       const existingRetryMsg = retryMessageBySession.get(sid);
-      const retryText = `${failure.label}\n⏳ Reintentando en ${Math.round(decision.delay / 1000)}s (intento ${decision.attempt}/${decision.maxAttempts})…\n<i>${esc(failure.hint)}</i>`;
+      const resetText = reset ? `\n🕒 Límite se reinicia a las ${clockLabel(reset.at)}` : "";
+      const retryText = `${failure.label}\n⏳ Reintentando en ${Math.round(decision.delay / 1000)}s (intento ${decision.attempt}/${decision.maxAttempts})…${resetText}\n<i>${esc(failure.hint)}</i>`;
       let sent: { message_id?: number } | null = null;
       if (existingRetryMsg) {
         await tg.editRichMessage(existingRetryMsg.chatId, existingRetryMsg.messageId, sessionHeader(s ?? null, sessionId) + retryText).catch((err) => console.warn("[events]", err?.message ?? err));
@@ -1480,6 +1482,12 @@ const handleSessionStepStarted: EventHandler = async (event, deps) => {
   }
 };
 
+/** "13:15" in the machine's local time, for rate-limit reset notices. */
+function clockLabel(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 const handleSessionRetryScheduled: EventHandler = async (event, deps) => {
   const { tg } = deps;
   const e = event as { type: string; data?: Record<string, unknown> };
@@ -1489,8 +1497,10 @@ const handleSessionRetryScheduled: EventHandler = async (event, deps) => {
   const reason = (e.data?.error as { message?: string } | undefined)?.message ?? (e.data?.reason as string | undefined);
   if (!sid) return;
   const failure = reason ? classifyFailure(reason) : undefined;
+  const reset = reason ? parseResetHint(reason) : undefined;
   const label = failure?.label ?? "⏳ Reintentando…";
-  const retryText = `${label}\n⏳ Reintento${attempt ? ` ${attempt}` : ""} programado${delay ? ` en ${Math.round(delay / 1000)}s` : ""}…${failure?.hint ? `\n<i>${esc(failure.hint)}</i>` : ""}`;
+  const resetText = reset ? `\n🕒 Límite se reinicia a las ${clockLabel(reset.at)}` : "";
+  const retryText = `${label}\n⏳ Reintento${attempt ? ` ${attempt}` : ""} programado${delay ? ` en ${Math.round(delay / 1000)}s` : ""}…${resetText}${failure?.hint ? `\n<i>${esc(failure.hint)}</i>` : ""}`;
   const existing = retryMessageBySession.get(sid);
   let sent: { message_id?: number } | null = null;
   const s2 = deps.store.findSessionById(sid);

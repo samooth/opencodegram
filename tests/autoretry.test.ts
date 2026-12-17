@@ -6,6 +6,7 @@ import {
   isAutoRetryScheduled,
   notePromptSent,
   noteTurnCompleted,
+  parseResetHint,
   resetAutoRetryForTests,
   updateRetryPrompt,
 } from "../src/autoretry.js";
@@ -93,5 +94,39 @@ describe("auto retry", () => {
     await tick(10);
     const decision = decideRetry("ses_1", "hola", cfg({ AUTO_RETRY_MAX_AGE_MS: 5 }));
     expect(decision).toEqual({ action: "none" });
+  });
+});
+
+describe("rate-limit reset hints", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+
+  test("reads relative durations", () => {
+    expect(parseResetHint("Rate limit reached. Please try again in 2m 30s.", now)?.delayMs).toBe(150_000);
+    expect(parseResetHint("429 Too Many Requests: retry after 45", now)?.delayMs).toBe(45_000);
+    expect(parseResetHint("quota exceeded; resets in 90 minutes", now)?.delayMs).toBe(90 * 60_000);
+    expect(parseResetHint("Retry-After: 30", now)?.delayMs).toBe(30_000);
+  });
+
+  test("reads absolute reset times", () => {
+    expect(parseResetHint("limit hit, resets at 2026-12-17T12:30:00Z", now)).toMatchObject({ delayMs: 30 * 60_000, at: Date.parse("2026-12-17T12:30:00Z") });
+    // A local clock time later today, and one already past (tomorrow).
+    const base = new Date(2026, 11, 17, 12, 0).getTime();
+    expect(parseResetHint("reset at 13:15", base)?.delayMs).toBe(75 * 60_000);
+    expect(parseResetHint("reset at 11:00", base)?.delayMs).toBe(23 * 60 * 60_000);
+  });
+
+  test("no hint when the message carries no time", () => {
+    expect(parseResetHint("rate limit exceeded", now)).toBeUndefined();
+    expect(parseResetHint("", now)).toBeUndefined();
+  });
+
+  test("a reset later than the backoff wins, clamped to the max", () => {
+    notePromptSent("ses_reset", "prompt");
+    const first = decideRetry("ses_reset", "prompt", cfg({ RETRY_BACKOFF_BASE_MS: 1000, RETRY_BACKOFF_MAX_MS: 600_000 }), 120_000);
+    expect(first).toMatchObject({ action: "retry", delay: 120_000 });
+    cancelAutoRetry("ses_reset");
+    notePromptSent("ses_reset", "prompt");
+    const capped = decideRetry("ses_reset", "prompt", cfg({ RETRY_BACKOFF_BASE_MS: 1000, RETRY_BACKOFF_MAX_MS: 60_000 }), 3_600_000);
+    expect(capped).toMatchObject({ action: "retry", delay: 60_000 });
   });
 });

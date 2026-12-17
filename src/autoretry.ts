@@ -154,13 +154,74 @@ export function classifyFailure(message: string): FailureInfo {
   };
 }
 
+/** The provider told us when its rate limit resets. */
+export type ResetHint = { delayMs: number; at: number };
+
+const UNIT_MS: Record<string, number> = {
+  ms: 1, s: 1000, sec: 1000, secs: 1000, second: 1000, seconds: 1000,
+  m: 60_000, min: 60_000, mins: 60_000, minute: 60_000, minutes: 60_000,
+  h: 3_600_000, hr: 3_600_000, hrs: 3_600_000, hour: 3_600_000, hours: 3_600_000,
+  d: 86_400_000, day: 86_400_000, days: 86_400_000,
+};
+
+/** Sum every "<n> <unit>" in a text ("2m 30s" → 150000); undefined if none. */
+function durationMs(text: string): number | undefined {
+  const re = /(\d+(?:\.\d+)?)\s*(ms|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|s|m|h|d)\b/gi;
+  let total = 0;
+  let found = false;
+  for (const m of text.matchAll(re)) {
+    const unit = UNIT_MS[m[2].toLowerCase()];
+    if (!unit) continue;
+    total += Number(m[1]) * unit;
+    found = true;
+  }
+  return found ? total : undefined;
+}
+
+/**
+ * When a provider rate limit resets, from its error message. Understands an
+ * ISO instant ("resets at 2026-12-17T12:30:00Z"), a local clock time ("reset
+ * at 13:15"), relative durations ("try again in 2m 30s") and a bare
+ * "retry after 45" (HTTP Retry-After is seconds).
+ */
+export function parseResetHint(message: string, now = Date.now()): ResetHint | undefined {
+  const msg = message ?? "";
+  const iso = msg.match(/\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)/);
+  if (iso) {
+    const at = Date.parse(iso[1]);
+    if (Number.isFinite(at)) return { at, delayMs: Math.max(0, at - now) };
+  }
+  const clock = msg.match(/\bresets?\s+at\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/i);
+  if (clock) {
+    const d = new Date(now);
+    d.setHours(Number(clock[1]), Number(clock[2]), Number(clock[3] ?? 0), 0);
+    let at = d.getTime();
+    if (at <= now) at += 86_400_000; // already past today: tomorrow
+    return { at, delayMs: at - now };
+  }
+  // Relative durations only when a rate-limit word introduces them.
+  const durationRe = /(\d+(?:\.\d+)?\s*(?:ms|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|s|m|h|d)\b(?:\s*\d+(?:\.\d+)?\s*(?:ms|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|s|m|h|d)\b)*)/gi;
+  for (const m of msg.matchAll(durationRe)) {
+    const before = msg.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0);
+    if (!/(retry|reset|again|wait|available|limit|quota)/i.test(before)) continue;
+    const ms = durationMs(m[1]);
+    if (ms !== undefined) return { at: now + ms, delayMs: ms };
+  }
+  const bare = msg.match(/retry[\s-]*after[:\s]+(\d+)(?![\d.]*\s*(?:ms|s|m|h|d)\b)/i);
+  if (bare) {
+    const ms = Number(bare[1]) * 1000;
+    return { at: now + ms, delayMs: ms };
+  }
+  return undefined;
+}
+
 /**
  * Decide what to do after a rate-limit failure.
  *
  * `none` also covers stale or unknown prompts (for example, prompts restored
  * from disk after a restart), which must never be retried.
  */
-export function decideRetry(sessionId: string, prompt: string, config?: Config): RetryDecision {
+export function decideRetry(sessionId: string, prompt: string, config?: Config, resetDelayMs?: number): RetryDecision {
   const state = states.get(sessionId);
   if (!state || state.prompt !== prompt) return { action: "none" };
 
@@ -187,7 +248,9 @@ export function decideRetry(sessionId: string, prompt: string, config?: Config):
   const max = config?.RETRY_BACKOFF_MAX_MS ?? 900_000;
   const factor = config?.RETRY_BACKOFF_FACTOR ?? 2;
   const attempt = state.attempts + 1;
-  const delay = Math.min(base * Math.pow(factor, state.attempts), max);
+  // The provider's reset time is a floor: retrying earlier only burns attempts.
+  const backoff = Math.min(base * Math.pow(factor, state.attempts), max);
+  const delay = Math.min(Math.max(backoff, resetDelayMs ?? 0), max);
 
   state.attempts = attempt;
   state.lastActivityAt = Date.now();

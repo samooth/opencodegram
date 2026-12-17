@@ -403,6 +403,17 @@ describe("encrypted reasoning", () => {
   });
 });
 
+describe("rate-limit reset in retry notices", () => {
+  test("the retry notice shows when the provider limit resets", async () => {
+    const { deps, store } = makeDeps();
+    const sid = "ses_reset_notice";
+    store.rememberDelivery(sid, 100, undefined);
+    await handleEvent({ type: "session.retry.scheduled", data: { sessionID: sid, attempt: 1, delay: 60_000, reason: "429 rate limit; retry after 120" } }, deps);
+    const sent = (deps.tg as any).sent as string[];
+    expect(sent.at(-1)).toContain("Límite se reinicia");
+  });
+});
+
 describe("reasoning text delivery", () => {
   test("text.ended recovers reasoning parts the stream did not send", async () => {
     const { deps, store } = makeDeps();
