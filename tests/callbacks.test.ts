@@ -948,3 +948,32 @@ describe("linking several sessions in one group topic", () => {
     expect(b.statusMessageId).toBeUndefined();
   });
 });
+
+describe("new session from the sessions folder", () => {
+  test("creates the session in the folder directory", async () => {
+    const deps = makeDeps();
+    const created: Array<string | undefined> = [];
+    deps.sessions.createNewSession = async (_c: number, _s: boolean, _t: number | undefined, dir: string) => { created.push(dir); };
+    const { fitCallbackValue } = await import("../src/callback-data.js");
+    const data = `sessions:new:${fitCallbackValue("snew:", "/ai/repos/2026/otro-repo")}`;
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(created).toEqual(["/ai/repos/2026/otro-repo"]);
+  });
+
+  test("reports a rejected directory instead of failing silently", async () => {
+    const deps = makeDeps();
+    deps.sessions.createNewSession = async () => { throw new Error("fuera del directorio permitido"); };
+    const sent: string[] = [];
+    deps.tg.sendRichMessage = async (_c: number, html: string) => { sent.push(html); return { message_id: 1 }; };
+    const { fitCallbackValue } = await import("../src/callback-data.js");
+    const data = `sessions:new:${fitCallbackValue("snew:", "/etc")}`;
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(sent.some((html) => html.includes("fuera del directorio permitido"))).toBe(true);
+  });
+});

@@ -203,3 +203,14 @@ describe("sessions folder order", () => {
     expect(labels).toEqual(["📁 beta", "📁 gamma", "📁 alpha"]);
   });
 });
+
+describe("new session from a folder", () => {
+  test("the Nueva button inside a folder targets that repo", async () => {
+    const sessions = [{ id: "ses_a", title: "a", directory: "/repos/alpha", time: { updated: 1000 } }];
+    const { panels, sent } = makeDeps(sessions);
+    await panels.showSessions(123, 0, 5, undefined, undefined, undefined, { folderIndex: 0 });
+    const buttons = sent[0][3].reply_markup.inline_keyboard.flat();
+    const nueva = buttons.find((b: any) => b.text === "➕ Nueva");
+    expect(nueva?.callback_data.startsWith("sessions:new:")).toBe(true);
+  });
+});

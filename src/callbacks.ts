@@ -884,6 +884,18 @@ async function handleSessions(deps: BotDeps, cq: TelegramCallbackQuery, chatId: 
     await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, undefined, undefined, { back: true });
     return;
   }
+  const newMatch = data.match(/^sessions:new:(.+)$/);
+  if (newMatch) {
+    const raw = newMatch[1].startsWith("snew:") ? newMatch[1].slice("snew:".length) : newMatch[1];
+    const directory = resolveCallbackValue("snew:", raw);
+    await deps.tg.answerCallbackQuery(cq.id, "Creando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    try {
+      await deps.sessions.createNewSession(chatId, false, threadId, directory);
+    } catch (err) {
+      await deps.tg.sendRichMessage(chatId, `❌ ${esc(String(err))}`, threadOpts(threadId)).catch(() => {});
+    }
+    return;
+  }
   const pageMatch = data.match(/^sessions:page:(\d+)(?::(all|running|group))?$/);
   if (pageMatch) {
     const page = parseInt(pageMatch[1], 10);

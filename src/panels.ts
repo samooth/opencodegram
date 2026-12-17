@@ -2,6 +2,7 @@ import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { busPluginInstalled, isBusToolName } from "./busplugin.js";
 import { t } from "./i18n.js";
 import { dtrace } from "./debuglog.js";
+import { fitCallbackValue } from "./callback-data.js";
 type SessionRow = { id?: string; title?: string; model?: { providerID?: string; id?: string }; location?: { directory?: string }; directory?: string };
 type CommandRow = { name?: string; description?: string };
 type ModelRow = { id?: string; modelID?: string; name?: string; providerID?: string; provider?: string; variants?: Array<{ id?: string } | string>; capabilities?: { input?: string[] } };
@@ -256,7 +257,14 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     if (start + pageSize < total) nav.push({ text: "▶", callback_data: `sessions:page:${page + 1}:${view.mode}` });
     if (nav.length) keyboard.push(nav);
     keyboard.push([{ text: "◀ Carpetas", callback_data: "sessions:back" }]);
-    keyboard.push(...footer());
+    // "Nueva" inside a repo folder creates the session THERE. The generic
+    // panel:new picker only lists REPOS_DIRECTORY, which need not contain the
+    // repo this folder came from (and paginates it away).
+    const folderDirectory = directoryOf(inFolder[0]);
+    const newButton = folderDirectory
+      ? { text: "➕ Nueva", callback_data: `sessions:new:${fitCallbackValue("snew:", folderDirectory)}` }
+      : { text: "➕ Nueva", callback_data: "panel:new" };
+    keyboard.push([newButton, { text: "🏠 Panel", callback_data: "panel:home" }]);
     await sendOrEditRich(chatId, messageId, `📁 <b>${esc(view.folder)}</b>`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: keyboard },
