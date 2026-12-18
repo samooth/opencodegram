@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { esc } from "./util.js";
 import { logger } from "./logger.js";
 import { jsonRead, jsonWrite } from "./db.js";
+import { t, type Locale } from "./i18n.js";
 
 export type DiffStyle = "simple" | "unified";
 /** Where the session card lives and whether its previous messages are preserved. */
@@ -26,6 +27,17 @@ export const PRESET_LABELS: Record<CardPreset, string> = {
   verbose: "Detallado",
   terminal: "Terminal",
 };
+
+const PRESET_LABELS_I18N: Record<CardPreset, { es: string; en: string }> = {
+  minimal: { es: "Minimal", en: "Minimal" },
+  balanced: { es: "Balanceado", en: "Balanced" },
+  verbose: { es: "Detallado", en: "Verbose" },
+  terminal: { es: "Terminal", en: "Terminal" },
+};
+
+export function presetLabel(preset: CardPreset, loc: Locale = "es"): string {
+  return (PRESET_LABELS_I18N[preset] ?? PRESET_LABELS_I18N.balanced)[loc];
+}
 
 /** Overlay applied on top of the current settings when a preset is selected. */
 export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
@@ -101,6 +113,13 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
     toolsExpanded: true,
   },
 };
+
+/**
+ * Every key managed by a style preset. Applying a preset resets these to the
+ * defaults first so a previous preset can never leak flags (e.g. Terminal's
+ * diffStyle/cardTheme/tool-input) into Minimal.
+ */
+export const PRESET_STYLE_KEYS = [...new Set(Object.values(PRESET_SETTINGS).flatMap((preset) => Object.keys(preset)))] as Array<keyof ChatSettings>;
 
 /** Whether the final answer should also be delivered as its own Telegram message. */
 export function wantsSeparateAnswer(st: {
@@ -248,6 +267,12 @@ export class SettingsStore {
     return merged;
   }
 
+  /** Whether this chat has an explicitly stored value for the key (raw override). */
+  has(chatId: number, key: keyof ChatSettings): boolean {
+    const raw = this.settings.get(chatId);
+    return !!raw && Object.prototype.hasOwnProperty.call(raw, key);
+  }
+
   set(chatId: number, key: keyof ChatSettings, value: ChatSettings[keyof ChatSettings]): ChatSettings {
     const current = this.settings.get(chatId) ?? {};
     (current as Record<string, unknown>)[key] = value;
@@ -267,7 +292,11 @@ export class SettingsStore {
   applyPreset(chatId: number, preset: CardPreset): ChatSettings {
     const selected = CARD_PRESETS.includes(preset) ? preset : DEFAULT_SETTINGS.cardPreset;
     const current = this.settings.get(chatId) ?? {};
-    this.settings.set(chatId, { ...current, ...PRESET_SETTINGS[selected], cardPreset: selected });
+    const reset: Partial<ChatSettings> = {};
+    for (const key of PRESET_STYLE_KEYS) {
+      (reset as Record<string, unknown>)[key] = DEFAULT_SETTINGS[key];
+    }
+    this.settings.set(chatId, { ...current, ...reset, ...PRESET_SETTINGS[selected], cardPreset: selected });
     this.save();
     return this.get(chatId);
   }
@@ -295,7 +324,55 @@ export class SettingsStore {
   }
 }
 
-export const LABELS: Record<keyof ChatSettings, string> = {
+export type SettingsCategory = "card" | "content" | "resources";
+
+const SECTION_KEYS: Record<SettingsCategory, Array<keyof ChatSettings>> = {
+  card: [
+    "cardBehavior", "cardTheme", "cardVerbosity", "diffStyle", "longAnswerDelivery",
+    "longAnswerThreshold", "compactCard", "showFinalInCard", "compactFinal",
+    "sectionsExpanded", "celebrateOnDone",
+  ],
+  content: [
+    "showThinking", "showTools", "thinkingExpanded", "toolsExpanded", "showPartialText",
+    "showCot", "showShell", "shellExpanded", "showLatestThought", "showLatestTool",
+    "showToolInput", "showTokenSpeed",
+  ],
+  resources: [
+    "showResourceUsage", "resourceHistory", "previewLines", "partialTextLines",
+    "autoArtifacts", "voiceTranscription", "autoTopicTitle", "sessionNameInMessages",
+    "showSessionNameInStatus", "showTuiPrompts",
+  ],
+};
+
+/** Section that owns a setting key (root-only keys return undefined). */
+export function settingCategory(key: keyof ChatSettings): SettingsCategory | undefined {
+  for (const category of Object.keys(SECTION_KEYS) as SettingsCategory[]) {
+    if (SECTION_KEYS[category].includes(key)) return category;
+  }
+  return undefined;
+}
+
+/** Ordered values for settings rendered as cycle buttons. */
+export const SETTING_CYCLES: Partial<Record<keyof ChatSettings, Array<string | number>>> = {
+  cardBehavior: ["refloat_keep", "fixed", "refloat"],
+  cardTheme: ["auto", "light", "dark"],
+  cardVerbosity: ["low", "medium", "high"],
+  diffStyle: ["simple", "unified"],
+  longAnswerDelivery: ["auto", "card", "message"],
+  longAnswerThreshold: [800, 1800, 4000],
+  previewLines: [20, 40, 80, 160],
+  resourceHistory: [6, 12, 24],
+  partialTextLines: [200, 500, 1000, 2000],
+};
+
+export function nextCycleValue(key: keyof ChatSettings, current: unknown): string | number | undefined {
+  const values = SETTING_CYCLES[key];
+  if (!values?.length) return undefined;
+  const index = values.indexOf(current as string | number);
+  return values[(index + 1) % values.length];
+}
+
+const LABELS_ES: Record<keyof ChatSettings, string> = {
   showThinking: "🧠 Razonamiento",
   showTools: "🔧 Herramientas",
   thinkingExpanded: "🧠 Razonamiento expandido",
@@ -335,54 +412,163 @@ export const LABELS: Record<keyof ChatSettings, string> = {
   onboardingStep: "🎓 Onboarding",
 };
 
-export function settingsKeyboard(settings: ChatSettings): Array<Array<{ text: string; callback_data: string }>> {
-  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
+const LABELS_EN: Record<keyof ChatSettings, string> = {
+  showThinking: "🧠 Reasoning",
+  showTools: "🔧 Tools",
+  thinkingExpanded: "🧠 Expanded reasoning",
+  toolsExpanded: "🔧 Expanded tools",
+  showPartialText: "📝 Partial text",
+  partialTextLines: "📏 Partial text length",
+  autoArtifacts: "📎 Auto artifacts",
+  voiceTranscription: "🎤 Voice transcription",
+  compactFinal: "📦 Compact answer",
+  showShell: "🖥 Shell",
+  shellExpanded: "🖥 Expanded shell",
+  previewLines: "📏 Preview lines",
+  diffStyle: "🧾 Diff style",
+  showResourceUsage: "📊 Resource usage",
+  resourceHistory: "📈 History size",
+  showLatestThought: "💭 Latest thought",
+  showLatestTool: "🔧 Latest tool",
+  showTokenSpeed: "⚡ Token speed",
+  showCot: "🧾 COT (when done)",
+  showToolInput: "⌨️ Tool input",
+  autoTopicTitle: "🏷 Auto topic title",
+  sessionNameInMessages: "📌 Session name in messages",
+  showSessionNameInStatus: "📌 Session name in card",
+  cardBehavior: "📍 Card placement",
+  displayMode: "🧩 Mode",
+  longAnswerDelivery: "📤 Long answer",
+  longAnswerThreshold: "📏 Answer threshold",
+  cardTheme: "🎨 Card theme",
+  cardVerbosity: "📊 Verbosity",
+  cardPreset: "🎛 Style",
+  compactCard: "📏 Compact card",
+  showFinalInCard: "💬 Answer in card",
+  celebrateOnDone: "🎉 Celebration",
+  sectionsExpanded: "📂 Sections expanded",
+  locale: "🌐 Language",
+  showTuiPrompts: "⌨️ TUI prompts",
+  onboardingStep: "🎓 Onboarding",
+};
 
-  // Simplified settings: one profile selector + a handful of global toggles.
-  keyboard.push([{ text: "◀ Volver", callback_data: "settings:back" }]);
+export const LABELS = LABELS_ES;
 
-  // Profile selector: a single tap applies a complete visual behaviour.
-  keyboard.push(CARD_PRESETS.map((preset) => ({
-    text: `${settings.cardPreset === preset ? "✅ " : ""}${PRESET_LABELS[preset]}`,
-    callback_data: `preset:${preset}`,
-  })));
+export function labelFor(key: keyof ChatSettings, loc: Locale = "es"): string {
+  return (loc === "en" ? LABELS_EN : LABELS_ES)[key] ?? String(key);
+}
 
-  // Display mode: unified (dashboard) vs flexible (per-session cards).
-  keyboard.push([
-    { text: `🖥 Unificado: ${settings.displayMode === "unified" ? "sí" : "no"}`, callback_data: `set:displayMode:${settings.displayMode === "unified" ? "flexible" : "unified"}` },
-  ]);
+const VALUE_LABELS: Record<string, { es: string; en: string }> = {
+  auto: { es: "auto", en: "auto" },
+  light: { es: "claro", en: "light" },
+  dark: { es: "oscuro", en: "dark" },
+  simple: { es: "simple", en: "simple" },
+  unified: { es: "unificado", en: "unified" },
+  low: { es: "baja", en: "low" },
+  medium: { es: "media", en: "medium" },
+  high: { es: "alta", en: "high" },
+  fixed: { es: "fija", en: "fixed" },
+  refloat: { es: "reapertura", en: "refloat" },
+  refloat_keep: { es: "reapertura (conservar)", en: "refloat (keep)" },
+  card: { es: "tarjeta", en: "card" },
+  message: { es: "mensaje", en: "message" },
+  flexible: { es: "flexible", en: "flexible" },
+};
 
-  // Global toggles (independent of the profile).
-  keyboard.push([
-    { text: `${settings.showResourceUsage ? "✅" : "❌"} 📊 Recursos`, callback_data: `set:showResourceUsage:${settings.showResourceUsage ? "false" : "true"}` },
-    { text: `🎨 Tema: ${settings.cardTheme}`, callback_data: `set:cardTheme:${settings.cardTheme === "auto" ? "light" : settings.cardTheme === "light" ? "dark" : "auto"}` },
-  ]);
-  keyboard.push([
-    { text: `🧾 Diff: ${settings.diffStyle}`, callback_data: `set:diffStyle:${settings.diffStyle === "simple" ? "unified" : "simple"}` },
-    { text: `${settings.showFinalInCard ? "✅" : "❌"} 💬 Respuesta en tarjeta`, callback_data: `set:showFinalInCard:${settings.showFinalInCard ? "false" : "true"}` },
-  ]);
-  keyboard.push([
-    { text: `${settings.sectionsExpanded ? "✅" : "❌"} 📂 Secciones expandidas`, callback_data: `set:sectionsExpanded:${settings.sectionsExpanded ? "false" : "true"}` },
-  ]);
-  keyboard.push([
-    { text: `${settings.showTuiPrompts ? "✅" : "❌"} ⌨️ Prompts TUI`, callback_data: `set:showTuiPrompts:${settings.showTuiPrompts ? "false" : "true"}` },
-  ]);
-  keyboard.push([
-    { text: `🌐 ${settings.locale === "en" ? "English" : "Español"}`, callback_data: `set:locale:${settings.locale === "en" ? "es" : "en"}` },
-  ]);
-  keyboard.push([
-    { text: `📏 Preview: ${settings.previewLines}`, callback_data: `cycle:previewLines` },
-    { text: `📈 History: ${settings.resourceHistory}`, callback_data: `cycle:resourceHistory` },
-  ]);
+export function valueLabel(value: string | number | boolean, loc: Locale = "es"): string {
+  if (typeof value === "boolean") return value ? (loc === "en" ? "yes" : "sí") : "no";
+  const entry = VALUE_LABELS[String(value)];
+  return entry ? entry[loc] : String(value);
+}
 
+type SettingsButton = { text: string; callback_data: string };
+
+export function settingsKeyboard(settings: ChatSettings, category?: SettingsCategory): Array<Array<SettingsButton>> {
+  const loc: Locale = settings.locale === "en" ? "en" : "es";
+  const keyboard: Array<Array<SettingsButton>> = [];
+
+  if (!category) {
+    // Root: back, style presets, display mode, section entries and language.
+    keyboard.push([{ text: t("back", loc), callback_data: "settings:back" }]);
+    for (let i = 0; i < CARD_PRESETS.length; i += 2) {
+      keyboard.push(CARD_PRESETS.slice(i, i + 2).map((preset) => ({
+        text: `${settings.cardPreset === preset ? "✅ " : ""}${presetLabel(preset, loc)}`,
+        callback_data: `preset:${preset}`,
+      })));
+    }
+    keyboard.push([
+      {
+        text: settings.displayMode === "unified" ? t("settingsDisplayUnified", loc) : t("settingsDisplayFlexible", loc),
+        callback_data: `set:displayMode:${settings.displayMode === "unified" ? "flexible" : "unified"}`,
+      },
+    ]);
+    keyboard.push([
+      { text: t("settingsMenuCard", loc), callback_data: "settings:cat:card" },
+      { text: t("settingsMenuContent", loc), callback_data: "settings:cat:content" },
+    ]);
+    keyboard.push([
+      { text: t("settingsMenuResources", loc), callback_data: "settings:cat:resources" },
+      { text: `🌐 ${settings.locale === "en" ? "English" : "Español"}`, callback_data: `set:locale:${settings.locale === "en" ? "es" : "en"}` },
+    ]);
+    return keyboard;
+  }
+
+  const cat = category;
+  const bool = (key: keyof ChatSettings): SettingsButton => {
+    const value = !!settings[key];
+    return {
+      text: `${value ? "✅" : "❌"} ${labelFor(key, loc)}`,
+      callback_data: `set:${cat}:${key}:${value ? "false" : "true"}`,
+    };
+  };
+  const cycle = (key: keyof ChatSettings): SettingsButton => {
+    const value = settings[key] as string | number;
+    return {
+      text: `${labelFor(key, loc)}: ${valueLabel(value, loc)}`,
+      callback_data: `cycle:${cat}:${key}`,
+    };
+  };
+
+  if (cat === "card") {
+    keyboard.push([cycle("cardBehavior")]);
+    keyboard.push([cycle("cardTheme"), cycle("cardVerbosity")]);
+    keyboard.push([cycle("diffStyle"), cycle("longAnswerDelivery")]);
+    keyboard.push([cycle("longAnswerThreshold"), bool("compactCard")]);
+    keyboard.push([bool("showFinalInCard"), bool("compactFinal")]);
+    keyboard.push([bool("sectionsExpanded"), bool("celebrateOnDone")]);
+  } else if (cat === "content") {
+    keyboard.push([bool("showThinking"), bool("showTools")]);
+    keyboard.push([bool("thinkingExpanded"), bool("toolsExpanded")]);
+    keyboard.push([bool("showPartialText"), bool("showCot")]);
+    keyboard.push([bool("showShell"), bool("shellExpanded")]);
+    keyboard.push([bool("showLatestThought"), bool("showLatestTool")]);
+    keyboard.push([bool("showToolInput"), bool("showTokenSpeed")]);
+  } else {
+    keyboard.push([bool("showResourceUsage"), cycle("resourceHistory")]);
+    keyboard.push([cycle("previewLines"), cycle("partialTextLines")]);
+    keyboard.push([bool("autoArtifacts"), bool("voiceTranscription")]);
+    keyboard.push([bool("autoTopicTitle"), bool("sessionNameInMessages")]);
+    keyboard.push([bool("showSessionNameInStatus"), bool("showTuiPrompts")]);
+  }
+  keyboard.push([{ text: t("settingsHome", loc), callback_data: "settings:home" }]);
   return keyboard;
 }
 
 /** Compact settings view: buttons only, no long explanation block. */
-export function renderSettingsPanel(chatId: number, settings: ChatSettings): string {
-  const profile = settings.displayMode === "unified" ? "Unificado" : "Flexible";
-  const preset = PRESET_LABELS[settings.cardPreset] ?? PRESET_LABELS[DEFAULT_SETTINGS.cardPreset];
-  return `⚙️ <b>Ajustes</b> · <code>${chatId}</code>\n<i>${profile} · ${esc(preset)}</i>\n<i>Toca un botón para cambiarlo; ◀ Volver cierra este panel.</i>`;
+export function renderSettingsPanel(chatId: number, settings: ChatSettings, category?: SettingsCategory): string {
+  const loc: Locale = settings.locale === "en" ? "en" : "es";
+  const profile = valueLabel(settings.displayMode === "unified" ? "unified" : "flexible", loc);
+  const preset = presetLabel(settings.cardPreset ?? DEFAULT_SETTINGS.cardPreset, loc);
+  const base = t("settingsTitle", loc);
+  const section = category === "card"
+    ? t("settingsSectionCard", loc)
+    : category === "content"
+      ? t("settingsSectionContent", loc)
+      : category === "resources"
+        ? t("settingsSectionResources", loc)
+        : "";
+  const heading = section ? `${base} › ${section}` : base;
+  return `⚙️ <b>${esc(heading)}</b> · <code>${chatId}</code>\n<i>${esc(profile)} · ${esc(preset)}</i>\n<i>${esc(t("settingsHint", loc))}</i>`;
 }
 
 export function isSettingsKey(value: string): value is keyof ChatSettings {

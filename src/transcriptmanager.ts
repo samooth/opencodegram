@@ -1,5 +1,5 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
-import { t } from "./i18n.js";
+import { t, type Locale } from "./i18n.js";
 import type { TelegramClient } from "./telegram.js";
 import type { CardView, ChatSession } from "./types.js";
 import type { InlineButton, InlineKeyboard } from "./apitypes.js";
@@ -33,6 +33,8 @@ export type TranscriptDeps = {
   threadOptsFor: (s: ChatSession | undefined) => Record<string, unknown>;
   /** System indicators rendered at the bottom of every message. */
   renderResources?: (s: ChatSession) => string;
+  /** UI locale for the chat that owns the card. */
+  getLocale?: (chatId: number) => Locale;
 };
 
 /** Publish options: card view plus the optional status strips. */
@@ -109,7 +111,11 @@ export function getActivityReadPath(key: string): string | undefined {
   return activityReadPaths.get(key);
 }
 
-export function createTranscriptManager({ tg, store, threadOptsFor, renderResources }: TranscriptDeps) {
+export function createTranscriptManager({ tg, store, threadOptsFor, renderResources, getLocale }: TranscriptDeps) {
+  const localeFor = (chatId: number | undefined, s?: ChatSession): Locale => {
+    const id = chatId ?? (s ? store.resolveChatId(s.sessionId) ?? s.targetChatId : undefined);
+    return (id !== undefined ? getLocale?.(id) : undefined) ?? "es";
+  };
   /**
    * Telegram cancels an edit when a newer one arrives for the same message.
    * Since every update of a session now targets the same card, publishes must
@@ -418,6 +424,7 @@ ${body}
    * collapse into a final "última" button.
    */
   const pagePickerKeyboard = (s: ChatSession, total: number): Array<Array<{ text: string; callback_data: string }>> => {
+    const loc = localeFor(undefined, s);
     const rows: Array<Array<{ text: string; callback_data: string }>> = [];
     const maxButtons = 56;
     const perRow = 8;
@@ -431,19 +438,19 @@ ${body}
       rows.push(row);
     }
     if (total > maxButtons) {
-      rows.push([{ text: `⏭ Última (${total})`, callback_data: `tpagep:${s.sessionId}:${total - 1}` }]);
+      rows.push([{ text: `${t("pagedPickerLast", loc)} (${total})`, callback_data: `tpagep:${s.sessionId}:${total - 1}` }]);
     }
-    rows.push([{ text: "✕ Cerrar", callback_data: `tpick:close:${s.sessionId}` }]);
+    rows.push([{ text: t("pagedPickerClose", loc), callback_data: `tpick:close:${s.sessionId}` }]);
     return rows;
   };
 
   /** Keyboard for the session card. */
-  const navRow = (s: ChatSession, page: number, total: number, withStop = false): InlineButton[] => {
+  const navRow = (s: ChatSession, page: number, total: number, withStop = false, loc: Locale = "es"): InlineButton[] => {
     const nav: InlineButton[] = [];
     if (page > 0) nav.push({ text: "◀", callback_data: `tpage:${s.sessionId}:${page - 1}` });
     // Stop sits immediately to the RIGHT of the "back" page button while the
     // turn is running, so it is always reachable next to navigation.
-    if (withStop) nav.push({ text: t("stop"), callback_data: "panel:stop" });
+    if (withStop) nav.push({ text: t("stop", loc), callback_data: "panel:stop" });
     // Middle button opens the page picker (jump to page N).
     nav.push({ text: `${page + 1}/${total} ⊞`, callback_data: `tpick:${s.sessionId}` });
     if (page < total - 1) nav.push({ text: "▶", callback_data: `tpage:${s.sessionId}:${page + 1}` });
@@ -458,14 +465,15 @@ ${body}
     opts?: PublishOpts,
   ): InlineKeyboard => {
     const keyboard: InlineKeyboard = [];
+    const loc = localeFor(chatId, s);
     const view = viewOf(s, opts);
     const activity = s.activity;
     const hasActivity = !!activity && activity.thoughts + activity.reads + activity.searches + activity.edits + activity.shells + activity.tools > 0;
     if (total > 1) {
-      keyboard.push(navRow(s, page, total, view.working));
+      keyboard.push(navRow(s, page, total, view.working, loc));
       // P1.3: once the user is away from the latest page, offer a jump back.
       if (page < total - 1) {
-        keyboard.push([{ text: t("last"), callback_data: `tpage:${s.sessionId}:${total - 1}` }]);
+        keyboard.push([{ text: t("last", loc), callback_data: `tpage:${s.sessionId}:${total - 1}` }]);
       }
     }
 
@@ -479,17 +487,17 @@ ${body}
     const primary: InlineButton[] = [];
     if (view.working) {
       // With a single page there is no navRow to host Stop — put it in primary.
-      if (total <= 1) primary.push({ text: t("stop"), callback_data: "panel:stop" });
+      if (total <= 1) primary.push({ text: t("stop", loc), callback_data: "panel:stop" });
       if (hasActivity) primary.push({
         text: s.activityExpanded ? "▴ Ocultar" : "▾ Detalles",
         callback_data: `activity:${s.sessionId}`,
       });
     } else if (s.lastTurnError) {
-      primary.push({ text: t("retry"), callback_data: `retry:${s.sessionId}` });
-      primary.push({ text: t("changeModel"), callback_data: `panel:ms:${s.sessionId}` });
+      primary.push({ text: t("retry", loc), callback_data: `retry:${s.sessionId}` });
+      primary.push({ text: t("changeModel", loc), callback_data: `panel:ms:${s.sessionId}` });
     } else if (s.stopped) {
       primary.push({ text: "▶️ Continuar", callback_data: `retry:${s.sessionId}` });
-      primary.push({ text: t("history"), callback_data: `histfmt:${s.sessionId}` });
+      primary.push({ text: t("history", loc), callback_data: `histfmt:${s.sessionId}` });
     } else {
       // When the answer is already embedded in the card, a "Respuesta"
       // button is confusing (it makes users think the visible answer is a
@@ -529,7 +537,7 @@ ${body}
       const lastCommand = lastShell ? parseShellCommand(lastShell.input ?? "") ?? lastShell.input?.trim() : undefined;
       if (lastCommand) {
         const copyCommand = copyTextButton(chatId, "📋 Copiar comando", lastCommand);
-        keyboard.push([copyCommand ?? { text: t("copyCommand"), callback_data: `copy:command:${s.sessionId}` }]);
+        keyboard.push([copyCommand ?? { text: t("copyCommand", loc), callback_data: `copy:command:${s.sessionId}` }]);
       }
     }
 
@@ -558,25 +566,26 @@ ${body}
     if (!view.working) {
       const nativeCopy = copyTextButton(chatId, "📋 Copiar", s.lastFinalText);
       if (s.lastFinalText && !nativeCopy) {
-        keyboard.push([{ text: t("copyAnswer"), callback_data: `copy:answer:${s.sessionId}` }]);
+        keyboard.push([{ text: t("copyAnswer", loc), callback_data: `copy:answer:${s.sessionId}` }]);
       }
     }
 
     // Footer: navigation/export on one row; model, resources and settings as
-    // icon-only buttons on the next, keeping the card short.
+    // labeled buttons on the next (emoji-only buttons were ambiguous), keeping
+    // the card short in the session chat's locale.
     if (!view.unified) {
       keyboard.push([
-        { text: t("panel"), callback_data: "panel:home" },
-        { text: t("sessions"), callback_data: "panel:sessions" },
-        { text: t("export"), callback_data: `histfmt:${s.sessionId}` },
+        { text: t("panel", loc), callback_data: "panel:home" },
+        { text: t("sessions", loc), callback_data: "panel:sessions" },
+        { text: t("export", loc), callback_data: `histfmt:${s.sessionId}` },
       ]);
       keyboard.push([
-        { text: "🧠", callback_data: `panel:ms:${s.sessionId}` },
-        { text: s.resourcesCollapsed ? "📊 ▾" : "📊 ▴", callback_data: `resources:${s.sessionId}` },
-        { text: "⚙️", callback_data: "panel:settings" },
+        { text: t("model", loc), callback_data: `panel:ms:${s.sessionId}` },
+        { text: s.resourcesCollapsed ? `${t("resources", loc)} ▾` : `${t("resources", loc)} ▴`, callback_data: `resources:${s.sessionId}` },
+        { text: t("settings", loc), callback_data: "panel:settings" },
       ]);
     } else {
-      keyboard.push([{ text: t("panel"), callback_data: "panel:home" }]);
+      keyboard.push([{ text: t("panel", loc), callback_data: "panel:home" }]);
     }
 
     return keyboard;
@@ -595,11 +604,12 @@ ${body}
     opts?: PublishOpts,
   ): InlineKeyboard => {
     const view = viewOf(s, opts);
+    const loc = localeFor(chatId, s);
     if (view.reading) {
       const rows: InlineKeyboard = [[{ text: "⬅ Volver", callback_data: `back:${s.sessionId}` }]];
       if (total > 1) {
-        const nav = navRow(s, page, total);
-        if (page < total - 1) nav.push({ text: t("last"), callback_data: `tpage:${s.sessionId}:${total - 1}` });
+        const nav = navRow(s, page, total, false, loc);
+        if (page < total - 1) nav.push({ text: t("last", loc), callback_data: `tpage:${s.sessionId}:${total - 1}` });
         rows.push(nav);
       }
       return rows;
@@ -629,9 +639,9 @@ ${body}
       (typeof b.callback_data === "string" && b.callback_data.startsWith(`tpage:`)),
     );
     if (total > 1 && !primaryHasNav) {
-      const nav = navRow(s, page, total);
+      const nav = navRow(s, page, total, false, loc);
       if (page < total - 1 && !primary.some((b) => b.callback_data === `tpage:${s.sessionId}:${total - 1}`)) {
-        nav.push({ text: t("last"), callback_data: `tpage:${s.sessionId}:${total - 1}` });
+        nav.push({ text: t("last", loc), callback_data: `tpage:${s.sessionId}:${total - 1}` });
       }
       rows.push(nav);
     }

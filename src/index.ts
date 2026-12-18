@@ -102,6 +102,7 @@ async function main() {
     tg,
     store,
     threadOptsFor: (s) => store.threadOptsFor(s),
+    getLocale: (chatId) => settings.get(chatId).locale,
     renderResources: (s) => {
       const chatId = store.resolveChatId(s.sessionId);
       const resolvedChatId = chatId ?? s.targetChatId;
@@ -165,6 +166,7 @@ async function main() {
     getSessionStatus: (sid: string) => store.getSessionStatus(sid),
     metrics,
     rememberMessageSession: store.rememberMessageSession,
+    getLocale: (chatId) => settings.get(chatId).locale,
   });
   const files = createFileBrowser({
     tg,

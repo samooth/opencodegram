@@ -1,6 +1,6 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { busPluginInstalled, isBusToolName } from "./busplugin.js";
-import { t } from "./i18n.js";
+import { t, type Locale } from "./i18n.js";
 import { dtrace } from "./debuglog.js";
 import { fitCallbackValue } from "./callback-data.js";
 type SessionRow = { id?: string; title?: string; model?: { providerID?: string; id?: string }; location?: { directory?: string }; directory?: string };
@@ -40,11 +40,14 @@ export type PanelsDeps = {
   getSessionStatus?: (sessionId: string) => string | undefined;
   metrics: MetricsStore;
   rememberMessageSession?: (chatId: number, messageId: number, sessionId: string) => void;
+  /** UI locale for a chat (defaults to Spanish). */
+  getLocale?: (chatId: number) => Locale;
 };
 
 export type Panels = ReturnType<typeof createPanels>;
 
-export function createPanels({ tg, oc, config, getActiveSession, getActiveSessions, getActiveSessionsForChat, restoreActiveSession, findSessionById, modelListByChat, routeKey, chatBySession, deliveryBySession, getSessionStatus, metrics, rememberMessageSession }: PanelsDeps) {
+export function createPanels({ tg, oc, config, getActiveSession, getActiveSessions, getActiveSessionsForChat, restoreActiveSession, findSessionById, modelListByChat, routeKey, chatBySession, deliveryBySession, getSessionStatus, metrics, rememberMessageSession, getLocale }: PanelsDeps) {
+  const localeOf = (chatId: number): Locale => getLocale?.(chatId) ?? "es";
   /** CPU/load/memory/GPU indicators shared by status, panel and ops cards. */
   const hostInfo = () => {
     const cpuCount = os.cpus().length;
@@ -91,6 +94,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
   }
 
   async function showDeleteSessions(chatId: number, page = 0, messageId?: number, threadId?: number, filterChatId?: number, onlyRunning?: boolean, _includeArchived?: boolean): Promise<void> {
+    const loc = localeOf(chatId);
     const pageSize = 8;
     const res = await oc.client.session.list({ limit: 100, order: "desc", archived: false });
     let list = ((res as { data?: unknown })?.data ?? (Array.isArray(res) ? res : [])) as SessionRow[];
@@ -101,21 +105,21 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       list = list.filter((s: SessionRow) => getSessionStatus(s.id ?? "") === "busy");
     }
     if (!list.length) {
-      await sendOrEditRich(chatId, messageId, "No se encontraron sesiones.", threadOpts(threadId));
+      await sendOrEditRich(chatId, messageId, t("noSessionsFound", loc), threadOpts(threadId));
       return;
     }
     const total = list.length;
     const start = page * pageSize;
     const slice = list.slice(start, start + pageSize);
     const lines = slice.map((s: SessionRow, i: number) => {
-      const title = esc(s.title ?? "(sin título)");
+      const title = esc(s.title ?? t("untitled", loc));
       const directory = esc(projectLabel(s.location?.directory ?? s.directory));
       const dirSuffix = directory ? ` · ${directory}` : "";
       return `<tr><td>${start + i + 1}</td><td><b>${title}</b></td><td><code>${esc(s.id ?? "")}</code></td><td>${dirSuffix}</td></tr>`;
     });
-    const table = `<table><tr><th>#</th><th>Title</th><th>ID</th><th>Dir</th></tr>${lines.join("")}</table>`;
+    const table = `<table><tr><th>#</th><th>${esc(t("colTitle", loc))}</th><th>ID</th><th>${esc(t("colFolder", loc))}</th></tr>${lines.join("")}</table>`;
     const keyboard: InlineKeyboard = slice.map((s: SessionRow) => {
-      const title = (s.title ?? "(sin título)").slice(0, 40);
+      const title = (s.title ?? t("untitled", loc)).slice(0, 40);
       const directory = (s.location?.directory ?? s.directory ?? "").split("/").pop() ?? "";
       const dirSuffix = directory ? ` · ${directory}` : "";
       const label = `🗑 ${(title + dirSuffix).slice(0, 58)}`;
@@ -123,11 +127,11 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     });
     const nav: InlineButton[] = [];
     const filterSuffix = filterChatId !== undefined ? ":g" : "";
-    if (page > 0) nav.push({ text: "◀ Anterior", callback_data: `delsessions:page:${page - 1}${filterSuffix}` });
-    if (start + pageSize < total) nav.push({ text: "Siguiente ▶", callback_data: `delsessions:page:${page + 1}${filterSuffix}` });
+    if (page > 0) nav.push({ text: t("prevPage", loc), callback_data: `delsessions:page:${page - 1}${filterSuffix}` });
+    if (start + pageSize < total) nav.push({ text: t("nextPage", loc), callback_data: `delsessions:page:${page + 1}${filterSuffix}` });
     if (nav.length) keyboard.push(nav);
-    keyboard.push([{ text: "📂 Sesiones", callback_data: "panel:sessions" }, { text: "🏠 Panel", callback_data: "panel:home" }]);
-    await sendOrEditRich(chatId, messageId, `<b>Borrar sesiones</b> (${start + 1}-${Math.min(start + pageSize, total)} of ${total})\n\n${table}`, {
+    keyboard.push([{ text: t("sessions", loc), callback_data: "panel:sessions" }, { text: t("panel", loc), callback_data: "panel:home" }]);
+    await sendOrEditRich(chatId, messageId, `<b>${esc(t("deleteSessionsTitle", loc))}</b> (${start + 1}-${Math.min(start + pageSize, total)} ${t("ofTotal", loc)} ${total})\n\n${table}`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: keyboard },
     });
@@ -144,6 +148,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     onlyRunning?: boolean,
     _opts?: { folderIndex?: number; back?: boolean; userId?: number },
   ): Promise<void> {
+    const loc = localeOf(chatId);
     const pageSize = 8;
     // Level 0 shows only folder buttons; level 1 shows the sessions of the
     // chosen folder. Everything lives in the SAME message, and tapping a
@@ -158,7 +163,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     if (!list.length) {
       await sendOrEditRich(chatId, messageId, "📂", {
         ...threadOpts(threadId),
-        reply_markup: { inline_keyboard: [[{ text: "➕ Nueva", callback_data: "panel:new" }, { text: "🏠 Panel", callback_data: "panel:home" }]] },
+        reply_markup: { inline_keyboard: [[{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }]] },
       });
       return;
     }
@@ -185,12 +190,12 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     if (!filtered.length) {
       await sendOrEditRich(chatId, messageId, "📂", {
         ...threadOpts(threadId),
-        reply_markup: { inline_keyboard: [[{ text: "➕ Nueva", callback_data: "panel:new" }, { text: "🏠 Panel", callback_data: "panel:home" }]] },
+        reply_markup: { inline_keyboard: [[{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }]] },
       });
       return;
     }
     const directoryOf = (s: SessionRow): string => s.location?.directory ?? s.directory ?? "";
-    const folderOf = (s: SessionRow): string => directoryOf(s).split("/").filter(Boolean).pop() ?? "(sin carpeta)";
+    const folderOf = (s: SessionRow): string => directoryOf(s).split("/").filter(Boolean).pop() ?? t("noFolder", loc);
     // Most recently updated sessions first: when switching between sessions
     // the one you just used should be at the top, not buried by folder/alpha.
     const updatedOf = (x: SessionRow): number => {
@@ -218,7 +223,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       return st === "busy" ? "🔴" : st === "retry" ? "🟡" : st === "idle" ? "🟢" : "⚪";
     };
     const footer = (): Array<Array<{ text: string; callback_data: string }>> => [
-      [{ text: "➕ Nueva", callback_data: "panel:new" }, { text: "🏠 Panel", callback_data: "panel:home" }],
+      [{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }],
     ];
 
     // Level 0: folder names only, no prose.
@@ -246,7 +251,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     const slice = inFolder.slice(start, start + pageSize);
     const activeId = getActiveSession(chatId, threadId)?.sessionId;
     const keyboard: InlineKeyboard = slice.map((s: SessionRow) => {
-      const title = (s.title ?? "(sin título)").slice(0, 36);
+      const title = (s.title ?? t("untitled", loc)).slice(0, 36);
       const model = s.model ? ` · ${s.model.providerID}/${s.model.id}` : "";
       const mark = activeId && activeId === s.id ? " ✓" : "";
       const label = `${statusIcon(s.id ?? "")} ${title}${model}${mark}`.slice(0, 64);
@@ -256,15 +261,15 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     if (page > 0) nav.push({ text: "◀", callback_data: `sessions:page:${page - 1}:${view.mode}` });
     if (start + pageSize < total) nav.push({ text: "▶", callback_data: `sessions:page:${page + 1}:${view.mode}` });
     if (nav.length) keyboard.push(nav);
-    keyboard.push([{ text: "◀ Carpetas", callback_data: "sessions:back" }]);
+    keyboard.push([{ text: t("foldersBack", loc), callback_data: "sessions:back" }]);
     // "Nueva" inside a repo folder creates the session THERE. The generic
     // panel:new picker only lists REPOS_DIRECTORY, which need not contain the
     // repo this folder came from (and paginates it away).
     const folderDirectory = directoryOf(inFolder[0]);
     const newButton = folderDirectory
-      ? { text: "➕ Nueva", callback_data: `sessions:new:${fitCallbackValue("snew:", folderDirectory)}` }
-      : { text: "➕ Nueva", callback_data: "panel:new" };
-    keyboard.push([newButton, { text: "🏠 Panel", callback_data: "panel:home" }]);
+      ? { text: t("newButton", loc), callback_data: `sessions:new:${fitCallbackValue("snew:", folderDirectory)}` }
+      : { text: t("newButton", loc), callback_data: "panel:new" };
+    keyboard.push([newButton, { text: t("panel", loc), callback_data: "panel:home" }]);
     await sendOrEditRich(chatId, messageId, `📁 <b>${esc(view.folder)}</b>`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: keyboard },
@@ -272,16 +277,17 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
   }
 
   async function showCommands(chatId: number, threadId?: number): Promise<void> {
+    const loc = localeOf(chatId);
     let s = getActiveSession(chatId, threadId);
     if (!s && restoreActiveSession) s = await restoreActiveSession(chatId, threadId);
     const directory = sessionDirectoryOrNull(s, config);
     const cmds = (await oc.listCommands(directory)) as CommandRow[];
     if (!cmds.length) {
-      await tg.sendRichMessage(chatId, "No hay comandos disponibles.", threadOpts(threadId));
+      await tg.sendRichMessage(chatId, t("noCommands", loc), threadOpts(threadId));
       return;
     }
     const tableRows = cmds.map((c: CommandRow) => `<tr><td><code>/${esc(c.name ?? "")}</code></td><td>${esc(c.description ?? "")}</td></tr>`).join("");
-    const table = `<table><tr><th>Command</th><th>Description</th></tr>${tableRows}</table>`;
+    const table = `<table><tr><th>${esc(t("colCommand", loc))}</th><th>${esc(t("colDescription", loc))}</th></tr>${tableRows}</table>`;
     const botCmds: Array<[string, string]> = BOT_COMMANDS.map((c) => [`/${c.command}`, c.description]);
     const keyboard = cmds.map((c: CommandRow) => [{ text: `/${c.name ?? ""}`, callback_data: `cmd:${c.name ?? ""}` }]);
     // Bot commands are one tap away too: the goal is to never type a slash
@@ -292,12 +298,12 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       .filter((name) => name && !isDangerousCommand(name))
       .map((name) => ({ text: `/${name}`, callback_data: `botcmd:${name}` }));
     for (let i = 0; i < botButtons.length; i += 2) keyboard.push(botButtons.slice(i, i + 2));
-    keyboard.push([{ text: "📂 Sesiones", callback_data: "panel:sessions" }, { text: "🧠 Modelos", callback_data: "panel:models" }]);
-    keyboard.push([{ text: "📊 Estado", callback_data: "panel:status" }, { text: "🏠 Panel", callback_data: "panel:home" }]);
+    keyboard.push([{ text: t("sessions", loc), callback_data: "panel:sessions" }, { text: t("models", loc), callback_data: "panel:models" }]);
+    keyboard.push([{ text: t("status", loc), callback_data: "panel:status" }, { text: t("panel", loc), callback_data: "panel:home" }]);
 
     const botRows = botCmds.map(([c, d]) => `<tr><td><code>${esc(c)}</code></td><td>${esc(d)}</td></tr>`).join("");
-    const botTable = `<table><tr><th>Bot command</th><th>Description</th></tr>${botRows}</table>`;
-    await tg.sendRichMessage(chatId, `<b>Comandos de OpenCode</b>\n\n${table}\n\n<b>Comandos del bot</b>\n\n${botTable}`, {
+    const botTable = `<table><tr><th>${esc(t("colBotCommand", loc))}</th><th>${esc(t("colDescription", loc))}</th></tr>${botRows}</table>`;
+    await tg.sendRichMessage(chatId, `<b>${esc(t("commandsTitle", loc))}</b>\n\n${table}\n\n<b>${esc(t("botCommandsTitle", loc))}</b>\n\n${botTable}`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: keyboard },
     });
@@ -326,6 +332,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     targetSessionId?: string | null,
     opts?: { userId?: number },
   ): Promise<void> {
+    const loc = localeOf(chatId);
     const scope = userScope(chatId, threadId, opts?.userId);
     if (targetSessionId === null) modelTargetSessionByScope.delete(scope);
     else if (typeof targetSessionId === "string" && targetSessionId) modelTargetSessionByScope.set(scope, targetSessionId);
@@ -360,7 +367,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       selectedProviderByChat.delete(scope);
       providerListByChat.set(scope, providers);
       if (!providers.length) {
-        await sendOrEditRich(chatId, messageId, "no models available.", threadOpts(threadId), s?.sessionId ?? targetId);
+        await sendOrEditRich(chatId, messageId, t("noModels", loc), threadOpts(threadId), s?.sessionId ?? targetId);
         return;
       }
       const total = providers.length;
@@ -368,26 +375,26 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       const start = page * pageSize;
       const slice = providers.slice(start, start + pageSize);
       const targetHeader = s
-        ? `${sessionHeader(s)}🧠 <b>Cambiar modelo para esta sesión</b>`
-        : `${targetId ? `📌 <b>Sesión</b> · <code>ID: ${esc(shortSessionId(targetId))}</code>\n` : ""}🧠 <b>Cambiar modelo</b>`;
+        ? `${sessionHeader(s)}🧠 <b>${esc(t("changeModelHere", loc))}</b>`
+        : `${targetId ? `📌 <b>${esc(t("sessionLabel", loc))}</b> · <code>ID: ${esc(shortSessionId(targetId))}</code>\n` : ""}🧠 <b>${esc(t("changeModelHeading", loc))}</b>`;
       const lines = slice.map((providerId: string, i: number) => {
         const count = list.filter((m: ModelRow) => (m.providerID ?? m.provider ?? "unknown") === providerId).length;
         const isCurrent = current && current.providerID === providerId;
         const mark = isCurrent ? " ✅" : "";
         return `<tr><td>${start + i + 1}</td><td><b>${esc(providerId)}</b>${mark}</td><td>${count}</td></tr>`;
       });
-      const table = `<table><tr><th>#</th><th>Provider</th><th>Models</th></tr>${lines.join("")}</table>`;
+      const table = `<table><tr><th>#</th><th>${esc(t("colProvider", loc))}</th><th>${esc(t("colModels", loc))}</th></tr>${lines.join("")}</table>`;
       const keyboard: InlineKeyboard = slice.map((providerId: string, i: number) => {
         const count = list.filter((m: ModelRow) => (m.providerID ?? m.provider ?? "unknown") === providerId).length;
         return [{ text: `${providerId} (${count})`.slice(0, 64), callback_data: `prov:${start + i}` }];
       });
       const nav: InlineButton[] = [];
-      if (page > 0) nav.push({ text: "◀ Anterior", callback_data: `models:page:${page - 1}` });
-      if (start + pageSize < total) nav.push({ text: "Siguiente ▶", callback_data: `models:page:${page + 1}` });
+      if (page > 0) nav.push({ text: t("prevPage", loc), callback_data: `models:page:${page - 1}` });
+      if (start + pageSize < total) nav.push({ text: t("nextPage", loc), callback_data: `models:page:${page + 1}` });
       if (nav.length) keyboard.push(nav);
-      keyboard.push([{ text: "❌ Cancelar", callback_data: "modelcancel" }, { text: "🏠 Panel", callback_data: "panel:home" }]);
-      const currentLine = current ? `Actual: <code>${esc(current.providerID)}/${esc(current.id)}</code>${current.variant ? " (" + esc(current.variant) + ")" : ""}` : "Actual: <i>default</i>";
-      const sentId = await sendOrEditRich(chatId, messageId, `${targetHeader}<i>🏠 Panel › 🧠 Modelos</i>\n<b>Providers</b> (${start + 1}-${Math.min(start + pageSize, total)} of ${total})\n${currentLine}\n${dirLabel}\n\n${table}`, {
+      keyboard.push([{ text: t("cancel", loc), callback_data: "modelcancel" }, { text: t("panel", loc), callback_data: "panel:home" }]);
+      const currentLine = current ? `${t("currentLabel", loc)}: <code>${esc(current.providerID)}/${esc(current.id)}</code>${current.variant ? " (" + esc(current.variant) + ")" : ""}` : `${t("currentLabel", loc)}: <i>default</i>`;
+      const sentId = await sendOrEditRich(chatId, messageId, `${targetHeader}<i>${t("panel", loc)} › 🧠 ${esc(t("colModels", loc))}</i>\n<b>${esc(t("providersTitle", loc))}</b> (${start + 1}-${Math.min(start + pageSize, total)} ${t("ofTotal", loc)} ${total})\n${currentLine}\n${dirLabel}\n\n${table}`, {
         ...threadOpts(threadId),
         reply_markup: { inline_keyboard: keyboard },
       }, s?.sessionId ?? targetId);
@@ -408,23 +415,23 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       const mark = isCurrent ? " ✅" : "";
       return `<tr><td>${start + i + 1}</td><td><b>${name}</b>${mark}</td><td><code>${esc(m.providerID ?? m.provider ?? "")}/${esc(m.id ?? "")}</code></td><td>${variant}</td></tr>`;
     });
-    const table = `<table><tr><th>#</th><th>Model</th><th>ID</th><th>Variants</th></tr>${lines.join("")}</table>`;
+    const table = `<table><tr><th>#</th><th>${esc(t("colModel", loc))}</th><th>ID</th><th>${esc(t("colVariants", loc))}</th></tr>${lines.join("")}</table>`;
     const keyboard: InlineKeyboard = slice.map((m: ModelRow) => {
       const idx = list.indexOf(m);
       const label = `${m.name ?? m.id}`.slice(0, 48);
       return [{ text: label, callback_data: `model:${idx}` }];
     });
     const nav: InlineButton[] = [];
-    if (page > 0) nav.push({ text: "◀ Anterior", callback_data: `models:page:${page - 1}` });
-    if (start + pageSize < total) nav.push({ text: "Siguiente ▶", callback_data: `models:page:${page + 1}` });
+    if (page > 0) nav.push({ text: t("prevPage", loc), callback_data: `models:page:${page - 1}` });
+    if (start + pageSize < total) nav.push({ text: t("nextPage", loc), callback_data: `models:page:${page + 1}` });
     if (nav.length) keyboard.push(nav);
-    keyboard.push([{ text: "◀ Proveedores", callback_data: "prov:back" }, { text: "❌ Cancelar", callback_data: "modelcancel" }]);
-    keyboard.push([{ text: "🏠 Panel", callback_data: "panel:home" }]);
-    const currentLine = current ? `Actual: <code>${esc(current.providerID)}/${esc(current.id)}</code>${current.variant ? " (" + esc(current.variant) + ")" : ""}` : "Actual: <i>default</i>";
+    keyboard.push([{ text: t("prevProviders", loc), callback_data: "prov:back" }, { text: t("cancel", loc), callback_data: "modelcancel" }]);
+    keyboard.push([{ text: t("panel", loc), callback_data: "panel:home" }]);
+    const currentLine = current ? `${t("currentLabel", loc)}: <code>${esc(current.providerID)}/${esc(current.id)}</code>${current.variant ? " (" + esc(current.variant) + ")" : ""}` : `${t("currentLabel", loc)}: <i>default</i>`;
     const targetHeader = s
-      ? `${sessionHeader(s)}🧠 <b>Cambiar modelo para esta sesión</b>`
-      : `${targetId ? `📌 <b>Sesión</b> · <code>ID: ${esc(shortSessionId(targetId))}</code>\n` : ""}🧠 <b>Cambiar modelo</b>`;
-    const sentId = await sendOrEditRich(chatId, messageId, `${targetHeader}<i>🏠 Panel › 🧠 Modelos › ${esc(provider)}</i>\n<b>Models for ${esc(provider)}</b> (${start + 1}-${Math.min(start + pageSize, total)} of ${total})\n${currentLine}\n${dirLabel}\n\n${table}`, {
+      ? `${sessionHeader(s)}🧠 <b>${esc(t("changeModelHere", loc))}</b>`
+      : `${targetId ? `📌 <b>${esc(t("sessionLabel", loc))}</b> · <code>ID: ${esc(shortSessionId(targetId))}</code>\n` : ""}🧠 <b>${esc(t("changeModelHeading", loc))}</b>`;
+    const sentId = await sendOrEditRich(chatId, messageId, `${targetHeader}<i>${t("panel", loc)} › 🧠 ${esc(t("colModels", loc))} › ${esc(provider)}</i>\n<b>${esc(t("modelsFor", loc))} ${esc(provider)}</b> (${start + 1}-${Math.min(start + pageSize, total)} ${t("ofTotal", loc)} ${total})\n${currentLine}\n${dirLabel}\n\n${table}`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: keyboard },
     }, s?.sessionId ?? targetId);
@@ -504,6 +511,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
   }
 
   async function renderPanel(chatId: number, threadId?: number): Promise<{ html: string; keyboard: InlineKeyboard }> {
+    const loc = localeOf(chatId);
     let s = getActiveSession(chatId, threadId);
     if (!s && restoreActiveSession) s = await restoreActiveSession(chatId, threadId);
     const [ocInfo, sessionCount] = await Promise.all([
@@ -512,19 +520,19 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     ]);
     const { cpuCount, load, totalMem, freeMem, gpu } = hostInfo();
     const rows = [
-      s ? `<tr><td><b>Session</b></td><td><code>${esc(s.sessionId)}</code></td></tr>` : `<tr><td><b>Session</b></td><td>none</td></tr>`,
-      s?.model ? `<tr><td><b>Model</b></td><td><code>${esc(s.model.providerID)}/${esc(s.model.id)}</code>${s.model.variant ? " (" + esc(s.model.variant) + ")" : ""}</td></tr>` : "",
-      s?.directory ? `<tr><td><b>Directory</b></td><td><code>${esc(s.directory)}</code></td></tr>` : "",
-      ocInfo ? `<tr><td><b>OpenCode</b></td><td>v${esc((ocInfo as { version?: string }).version ?? "")} · pid ${(ocInfo as { pid?: number }).pid ?? ""} · sessions ${sessionCount}</td></tr>` : "",
-      `<tr><td><b>Host</b></td><td>CPU: ${cpuCount} cores<br>Load: ${esc(load)}<br>Mem: ${freeMem}/${totalMem} GB</td></tr>`,
+      s ? `<tr><td><b>${esc(t("colSession", loc))}</b></td><td><code>${esc(s.sessionId)}</code></td></tr>` : `<tr><td><b>${esc(t("colSession", loc))}</b></td><td>${esc(t("noneLabel", loc))}</td></tr>`,
+      s?.model ? `<tr><td><b>${esc(t("colModel", loc))}</b></td><td><code>${esc(s.model.providerID)}/${esc(s.model.id)}</code>${s.model.variant ? " (" + esc(s.model.variant) + ")" : ""}</td></tr>` : "",
+      s?.directory ? `<tr><td><b>${esc(t("colDirectory", loc))}</b></td><td><code>${esc(s.directory)}</code></td></tr>` : "",
+      ocInfo ? `<tr><td><b>OpenCode</b></td><td>v${esc((ocInfo as { version?: string }).version ?? "")} · pid ${(ocInfo as { pid?: number }).pid ?? ""} · ${t("summarySessions", loc).toLowerCase()} ${sessionCount}</td></tr>` : "",
+      `<tr><td><b>Host</b></td><td>CPU: ${cpuCount} ${esc(t("coresLabel", loc))}<br>${esc(t("loadLabel", loc))}: ${esc(load)}<br>Mem: ${freeMem}/${totalMem} GB</td></tr>`,
       gpu ? `<tr><td><b>GPU</b></td><td>${gpu}</td></tr>` : "",
     ].filter(Boolean).join("");
     const text = `<b>OpenCodegram</b>\n\n<table>${rows}</table>`;
     const keyboard = [
-      [{ text: "📂 Sesiones", callback_data: "panel:sessions" }, { text: "🧠 Modelos", callback_data: "panel:models" }, { text: "📁 Archivos", callback_data: "panel:files" }],
-      [{ text: "➕ Nueva", callback_data: "panel:new" }, { text: "⚡ Comandos", callback_data: "panel:commands" }, { text: "📊 Estado", callback_data: "panel:status" }],
-      [{ text: "⏹ Detener", callback_data: "panel:stop" }, { text: "⚙️ Ajustes", callback_data: "panel:settings" }, { text: "🔐 Permisos", callback_data: "panel:permissions" }, { text: "❓ Ayuda", callback_data: "panel:help" }],
-      [{ text: "📊 Stats", callback_data: "stats:period:7d" }, { text: "🗄 Datos", callback_data: "db:info" }],
+      [{ text: t("sessions", loc), callback_data: "panel:sessions" }, { text: t("models", loc), callback_data: "panel:models" }, { text: t("panelFiles", loc), callback_data: "panel:files" }],
+      [{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panelCommands", loc), callback_data: "panel:commands" }, { text: t("status", loc), callback_data: "panel:status" }],
+      [{ text: t("stop", loc), callback_data: "panel:stop" }, { text: t("settings", loc), callback_data: "panel:settings" }, { text: t("panelPermissions", loc), callback_data: "panel:permissions" }, { text: t("panelHelp", loc), callback_data: "panel:help" }],
+      [{ text: "📊 Stats", callback_data: "stats:period:7d" }, { text: t("dbButton", loc), callback_data: "db:info" }],
     ];
     return { html: text, keyboard };
   }

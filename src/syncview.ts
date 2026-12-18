@@ -1,4 +1,4 @@
-import { t } from "./i18n.js";
+import { t, type Locale } from "./i18n.js";
 import type { ChatSession } from "./types.js";
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { clampText, esc, markdownToHtml, sessionHeader, shortSessionId } from "./util.js";
@@ -13,18 +13,18 @@ export type DigestItem = Record<string, unknown>;
 export type DigestKeyboard = Array<Array<{ text: string; callback_data: string }>>;
 export type DigestPart = { html: string; keyboard?: DigestKeyboard };
 
-export function digestKeyboard(sessionId: string): DigestKeyboard {
+export function digestKeyboard(sessionId: string, loc: Locale = "es"): DigestKeyboard {
   return [
     [
-      { text: t("openSession"), callback_data: `use:${sessionId}` },
-      { text: "📖 Respuesta", callback_data: `viewfull:${sessionId}` },
+      { text: t("openSession", loc), callback_data: `use:${sessionId}` },
+      { text: t("readAnswer", loc), callback_data: `viewfull:${sessionId}` },
     ],
     [
-      { text: "🧠 Modelos", callback_data: `panel:ms:${sessionId}` },
-      { text: "📂 Sesiones", callback_data: "panel:sessions" },
-      { text: "📊 Status", callback_data: "panel:status" },
+      { text: t("models", loc), callback_data: `panel:ms:${sessionId}` },
+      { text: t("sessions", loc), callback_data: "panel:sessions" },
+      { text: t("status", loc), callback_data: "panel:status" },
     ],
-    [{ text: t("panel"), callback_data: "panel:home" }],
+    [{ text: t("panel", loc), callback_data: "panel:home" }],
   ];
 }
 
@@ -134,8 +134,9 @@ export function contextLine(item: DigestItem): string {
 export function buildLastTurnCard(
   s: ChatSession | null,
   items: DigestItem[],
-  opts: { sessionId: string; note?: string; icon?: string },
+  opts: { sessionId: string; note?: string; icon?: string; locale?: Locale },
 ): DigestPart[] {
+  const loc: Locale = opts.locale ?? "es";
   const header = s
     ? sessionHeader(s, opts.sessionId, true, opts.icon ?? "📌").replace(/(?:<br\/>)+$/, "")
     : `📌 <code>ID: ${esc(shortSessionId(opts.sessionId))}</code>`;
@@ -149,7 +150,7 @@ export function buildLastTurnCard(
     // Long prompts get an explicit "+N caracteres" hint (escaped first, so
     // the hint tag itself is never escaped into literal text).
     const hinted = prompt.length > 300
-      ? `${esc(prompt.slice(0, 300))}\n<i>… (+${prompt.length - 300} caracteres)</i>`
+      ? `${esc(prompt.slice(0, 300))}\n<i>… (+${prompt.length - 300} ${esc(t("characters", loc))})</i>`
       : esc(prompt);
     lines.push(`<p><i>📝 ${hinted}</i></p>`);
   }
@@ -157,9 +158,9 @@ export function buildLastTurnCard(
   const lastAnswer = [...items].reverse().find((i) => itemRole(i) === "assistant" && assistantText(i));
   const answer = lastAnswer ? assistantText(lastAnswer) : "";
   if (answer) lines.push(markdownToHtml(answer));
-  else lines.push("<p><i>Sin respuesta todavía en esta sesión.</i></p>");
+  else lines.push(`<p><i>${esc(t("noAnswerYet", loc))}</i></p>`);
 
   const tools = digestStats(items).tools;
-  if (tools) lines.push(`<p><i>🔧 ${tools} herramientas en la sesión</i></p>`);
-  return [{ html: clampText(lines.join("\n"), RICH_MESSAGE_LIMIT), keyboard: digestKeyboard(opts.sessionId) }];
+  if (tools) lines.push(`<p><i>🔧 ${tools} ${esc(t("toolsInSession", loc))}</i></p>`);
+  return [{ html: clampText(lines.join("\n"), RICH_MESSAGE_LIMIT), keyboard: digestKeyboard(opts.sessionId, loc) }];
 }

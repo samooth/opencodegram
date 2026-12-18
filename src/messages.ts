@@ -1,4 +1,4 @@
-import { setLocale } from "./i18n.js";
+import { detectLocale } from "./i18n.js";
 import { logger } from "./logger.js";
 import { isDangerousCommand } from "./dangerous.js";
 import { buildGlobalAllowed } from "./permissions.js";
@@ -480,19 +480,12 @@ export async function handleMessage(deps: BotDeps, msg: TelegramMessage): Promis
   // Learn usernames only AFTER authorization: nobody outside the allowlist may
   // seed or overwrite the @name -> ID map used by the permission UI.
   if (userId !== undefined && msg.from?.username) deps.permissions?.rememberUser(userId, msg.from.username);
-  // Auto-detect language from Telegram's language_code once, unless the chat
-  // explicitly chose a locale via Settings.
-  {
-    const current = deps.settings.get(chatId).locale;
-    const lang = msg.from?.language_code;
-    if (lang && lang.toLowerCase().startsWith("en") && deps.settings.get(chatId).locale === "es") {
-      deps.settings.set(chatId, "locale", "en");
-      setLocale("en");
-    } else if (lang && lang.toLowerCase().startsWith("es") && deps.settings.get(chatId).locale === "en") {
-      // Only override if Telegram says Spanish explicitly and no manual choice.
-      // Manual choice is stored in settings; leave it alone once set.
-    }
-    void current;
+  // Auto-detect language from Telegram's language_code once per chat. Once a
+  // locale is stored (auto or manual) it is never overridden; each chat keeps
+  // its own locale instead of mutating a process-wide language.
+  if (!deps.settings.has?.(chatId, "locale")) {
+    const detected = detectLocale(msg.from?.language_code);
+    if (detected) deps.settings.set?.(chatId, "locale", detected);
   }
   const replyFrom = msg.reply_to_message?.from as { id: number; username?: string } | undefined;
   if (replyFrom?.id !== undefined && replyFrom.username) {

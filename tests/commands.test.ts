@@ -186,6 +186,21 @@ describe("/agents and /skills buttons", () => {
       .filter((d: string) => d.startsWith("skill:"));
     expect(data).toEqual(["skill:pdf", "skill:zig-0.14"]);
   });
+
+  test("/skill confirms on its own line without a literal backslash-n", async () => {
+    const { deps, sends } = harness({ sessionId: "ses_a", directory: base } as any);
+    (deps.oc as any).loadSkill = async () => ({ id: "pdf" });
+    const { cmd_skills } = await import("../src/commands/misc.js");
+
+    await cmd_skills(deps, 123, 7, "/skill pdf", async (html: string) => {
+      sends.push(html);
+    });
+
+    const out = sends.at(-1) ?? "";
+    expect(out).not.toContain("\\n");
+    expect(out).toContain("Skill cargada: <b>pdf</b>.");
+    expect(out).toContain("</b>.\n<pre>");
+  });
 });
 
 describe("handleCommand routing", () => {

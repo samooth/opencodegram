@@ -5,7 +5,35 @@ import { paginateTranscript } from "../transcript.js";
 import { repoKeyboard } from "../sessions.js";
 import { buildLastTurnCard, contextItems, contextLine, isConversationItem, lastAssistantText, lastUserText } from "../syncview.js";
 import { cancelAutoRetry } from "../autoretry.js";
-import { ctx, isRouteAdmin } from "./shared.js";
+import { ctx, chatLocale, isRouteAdmin } from "./shared.js";
+
+/** One progress message that is edited in place when the awaited work ends. */
+async function progressFlow(
+  deps: BotDeps,
+  chatId: number,
+  send: SendFn,
+  progressHtml: string,
+  work: () => Promise<string>,
+): Promise<void> {
+  const sent = await send(progressHtml).catch(() => undefined) as { message_id?: number } | undefined;
+  const messageId = sent?.message_id;
+  const finish = async (html: string): Promise<void> => {
+    if (messageId !== undefined) {
+      try {
+        await deps.tg.editRichMessage(chatId, messageId, html);
+        return;
+      } catch {
+        // Fall back to a fresh message if the progress message is gone.
+      }
+    }
+    await send(html).catch(() => undefined);
+  };
+  try {
+    await finish(await work());
+  } catch (err) {
+    await finish(`❌ ${esc(String(err))}`);
+  }
+}
 
 export async function cmd_status(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
@@ -27,6 +55,7 @@ export async function cmd_status(deps: BotDeps, chatId: number, threadId: number
 
 export async function cmd_new(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   if (text === "/new") {
     const active = await C.restoreActiveSession(chatId, threadId);
     if (active) {
@@ -39,7 +68,7 @@ export async function cmd_new(deps: BotDeps, chatId: number, threadId: number | 
       await send(prompt, {
         reply_markup: {
           inline_keyboard: [
-            [{ text: t("confirmYes"), callback_data: "new:confirm" }, { text: t("cancel"), callback_data: "new:cancel" }],
+            [{ text: t("confirmYes", loc), callback_data: "new:confirm" }, { text: t("cancel", loc), callback_data: "new:cancel" }],
           ],
         },
       });
@@ -48,7 +77,7 @@ export async function cmd_new(deps: BotDeps, chatId: number, threadId: number | 
     const repos = (deps.sessions.listRepoDirectories?.() ?? []);
     if (repos.length) {
       const { rows } = repoKeyboard(repos);
-      await send(t("chooseRepo"), { reply_markup: { inline_keyboard: rows } });
+      await send(t("chooseRepo", loc), { reply_markup: { inline_keyboard: rows } });
       return true;
     }
     await deps.sessions.createNewSession(chatId, false, threadId);
@@ -67,11 +96,12 @@ export async function cmd_new(deps: BotDeps, chatId: number, threadId: number | 
 export async function cmd_bg(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   if (text === "/bg" || text === "/background") {
     const C = ctx(deps);
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
-    if (!s) { await send("No hay sesión activa"); return true; }
+    if (!s) { await send(t("noSession", loc)); return true; }
     try {
       await C.oc.background(s.sessionId);
-      await send(t("changesBackground"));
+      await send(t("changesBackground", loc));
     } catch (err) {
       await send(`❌ ${esc(String(err))}`);
     }
@@ -83,9 +113,10 @@ export async function cmd_bg(deps: BotDeps, chatId: number, threadId: number | u
 export async function cmd_stop(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/stop" || text === "/abort") {
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send("No hay sesión activa");
+      await send(t("noSession", loc));
       return true;
     }
     try {
@@ -110,29 +141,21 @@ export async function cmd_stop(deps: BotDeps, chatId: number, threadId: number |
 
 export async function cmd_fork(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   if (text === "/fork") {
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
-    try {
-      await send("Forking session…");
-      void C.oc.forkSession(s.sessionId)
-        .then(async (forked) => {
-          const _f = forked as { id?: string; sessionID?: string; data?: { id?: string } } | undefined;
-          const newId = _f?.id ?? _f?.sessionID ?? _f?.data?.id;
-          if (!newId) {
-            await send("❌ Could not determine forked session id.");
-            return;
-          }
-          await C.activateSession(chatId, newId, true, threadId);
-          await send(`Forked session.\n<code>${esc(s.sessionId)}</code> → <code>${esc(newId)}</code>`);
-        })
-        .catch((err) => send(`❌ ${esc(String(err))}`));
-    } catch (err) {
-      await send(`❌ ${esc(String(err))}`);
-    }
+    await progressFlow(deps, chatId, send, t("forking", loc), async () => {
+      const forked = await C.oc.forkSession(s.sessionId);
+      const _f = forked as { id?: string; sessionID?: string; data?: { id?: string } } | undefined;
+      const newId = _f?.id ?? _f?.sessionID ?? _f?.data?.id;
+      if (!newId) return t("forkNoId", loc);
+      await C.activateSession(chatId, newId, true, threadId);
+      return `${esc(t("forked", loc))}\n<code>${esc(s.sessionId)}</code> → <code>${esc(newId)}</code>`;
+    });
     return true;
   }
   return false;
@@ -140,15 +163,16 @@ export async function cmd_fork(deps: BotDeps, chatId: number, threadId: number |
 
 export async function cmd_rename(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   if (text.startsWith("/rename ")) {
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
     const title = text.slice(8).trim();
     if (!title) {
-      await send("Uso: /rename <title>");
+      await send(t("renameUsage", loc));
       return true;
     }
     try {
@@ -172,7 +196,7 @@ export async function cmd_rename(deps: BotDeps, chatId: number, threadId: number
       } else {
         console.error("[rename] no thread id for session", s.sessionId);
       }
-      await send(`Renamed session to <b>${esc(title)}</b>.`);
+      await send(`${esc(t("renamed", loc))} <b>${esc(title)}</b>.`);
     } catch (err) {
       await send(`❌ ${esc(String(err))}`);
     }
@@ -183,20 +207,17 @@ export async function cmd_rename(deps: BotDeps, chatId: number, threadId: number
 
 export async function cmd_archive(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   if (text === "/archive") {
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
-    try {
-      await send("Archiving session…");
-      void C.oc.archiveSession(s.sessionId, true)
-        .then(() => send("Session archived."))
-        .catch((err) => send(`❌ ${esc(String(err))}`));
-    } catch (err) {
-      await send(`❌ ${esc(String(err))}`);
-    }
+    await progressFlow(deps, chatId, send, t("archiving", loc), async () => {
+      await C.oc.archiveSession(s.sessionId, true);
+      return t("archived", loc);
+    });
     return true;
   }
   return false;
@@ -204,20 +225,17 @@ export async function cmd_archive(deps: BotDeps, chatId: number, threadId: numbe
 
 export async function cmd_unarchive(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   if (text === "/unarchive") {
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
-    try {
-      await send("Unarchiving session…");
-      void C.oc.archiveSession(s.sessionId, false)
-        .then(() => send("Session unarchived."))
-        .catch((err) => send(`❌ ${esc(String(err))}`));
-    } catch (err) {
-      await send(`❌ ${esc(String(err))}`);
-    }
+    await progressFlow(deps, chatId, send, t("unarchiving", loc), async () => {
+      await C.oc.archiveSession(s.sessionId, false);
+      return t("unarchived", loc);
+    });
     return true;
   }
   return false;
@@ -225,10 +243,11 @@ export async function cmd_unarchive(deps: BotDeps, chatId: number, threadId: num
 
 export async function cmd_delete(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   if (text === "/delete" || text.startsWith("/delete ") || text === "/deletesessions" || text.startsWith("/deletesessions ")) {
     // Deleting sessions affects everyone in the route: admins only.
     if (!isRouteAdmin(deps, chatId, threadId, userId)) {
-      await send(t("onlyAdminDelete"));
+      await send(t("onlyAdminDelete", loc));
       return true;
     }
   }
@@ -243,15 +262,15 @@ export async function cmd_delete(deps: BotDeps, chatId: number, threadId: number
   if (text === "/delete") {
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
-    await send(`Delete session <code>${esc(s.sessionId)}</code>?`, {
+    await send(`${esc(t("deletePrompt", loc))} <code>${esc(s.sessionId)}</code>`, {
       reply_markup: {
         inline_keyboard: [
           [
-            { text: "🗑 Borrar", callback_data: `delconfirm:${s.sessionId}` },
-            { text: "Cancelar", callback_data: "panel:home" },
+            { text: t("deleteButton", loc), callback_data: `delconfirm:${s.sessionId}` },
+            { text: t("cancel", loc), callback_data: "panel:home" },
           ],
         ],
       },
@@ -261,21 +280,14 @@ export async function cmd_delete(deps: BotDeps, chatId: number, threadId: number
   if (text === "/delete confirm") {
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
-    try {
-      await send("Deleting session…");
-      void C.oc.deleteSession(s.sessionId)
-        .then(() => {
-          C.store.forgetSession(s.sessionId);
-          return send("Session deleted.");
-        })
-        .then(() => C.sendPanel(chatId, threadId))
-        .catch((err) => send(`❌ ${esc(String(err))}`));
-    } catch (err) {
-      await send(`❌ ${esc(String(err))}`);
-    }
+    await progressFlow(deps, chatId, send, t("deleting", loc), async () => {
+      await C.oc.deleteSession(s.sessionId);
+      C.store.forgetSession(s.sessionId);
+      return t("deleted", loc);
+    });
     return true;
   }
   return false;
@@ -284,9 +296,10 @@ export async function cmd_delete(deps: BotDeps, chatId: number, threadId: number
 export async function cmd_compact(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/compact") {
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
     try {
@@ -318,9 +331,10 @@ export async function cmd_compact(deps: BotDeps, chatId: number, threadId: numbe
 export async function cmd_context(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/context") {
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
     try {
@@ -399,6 +413,7 @@ export async function cmd_context(deps: BotDeps, chatId: number, threadId: numbe
 export async function cmd_usage(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/usage") {
+    const loc = chatLocale(deps, chatId);
     try {
       const stats = await C.oc.client.session.stats();
       const data = ((stats as { data?: unknown })?.data ?? stats) as {
@@ -408,12 +423,12 @@ export async function cmd_usage(deps: BotDeps, chatId: number, threadId: number 
         tools?: { totals?: { calls?: number; succeeded?: number; failed?: number } };
       };
       const msg = [
-        `<b>Usage</b>`,
-        `Sessions: ${data.sessions ?? 0} · Prompts: ${data.prompts ?? 0} · Steps: ${data.steps ?? 0}`,
-        `Tokens: in ${(data.tokens?.input ?? 0).toLocaleString()} · out ${(data.tokens?.output ?? 0).toLocaleString()} · reasoning ${(data.tokens?.reasoning ?? 0).toLocaleString()}`,
-        `Rate: <tg-math>tokens \\times rate</tg-math>`,
-        `Cost: ${(data.cost ?? 0).toFixed(4)}`,
-        `Tools: ${data.tools?.totals?.calls ?? 0} calls (${data.tools?.totals?.succeeded ?? 0} ok, ${data.tools?.totals?.failed ?? 0} failed)`,
+        `<b>${esc(t("usageTitle", loc))}</b>`,
+        `${t("summarySessions", loc)}: ${data.sessions ?? 0} · ${t("summaryPrompts", loc)}: ${data.prompts ?? 0} · ${t("summarySteps", loc)}: ${data.steps ?? 0}`,
+        `Tokens: ${t("tokensInput", loc)} ${(data.tokens?.input ?? 0).toLocaleString()} · ${t("tokensOutput", loc)} ${(data.tokens?.output ?? 0).toLocaleString()} · ${t("tokensReasoning", loc)} ${(data.tokens?.reasoning ?? 0).toLocaleString()}`,
+        `${t("rateLabel", loc)}: <tg-math>tokens \\times rate</tg-math>`,
+        `${t("costLabel", loc)}: ${(data.cost ?? 0).toFixed(4)}`,
+        `${t("toolsLabel", loc)}: ${data.tools?.totals?.calls ?? 0} ${t("callsLabel", loc)} (${data.tools?.totals?.succeeded ?? 0} ok, ${data.tools?.totals?.failed ?? 0} ${t("failedLabel", loc)})`,
       ].join("\n");
       await send(msg);
     } catch (err) {
@@ -427,9 +442,10 @@ export async function cmd_usage(deps: BotDeps, chatId: number, threadId: number 
 export async function cmd_sync(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/sync") {
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
     try {
@@ -439,7 +455,7 @@ export async function cmd_sync(deps: BotDeps, chatId: number, threadId: number |
       ]);
       const items = contextItems(ctxData);
       // One clean card with the last turn, not a 40-message digest.
-      const parts = buildLastTurnCard(s, items, { sessionId: s.sessionId });
+      const parts = buildLastTurnCard(s, items, { sessionId: s.sessionId, locale: loc });
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         const markup = i === parts.length - 1 ? { inline_keyboard: part.keyboard } : undefined;
@@ -495,9 +511,10 @@ export async function cmd_target(deps: BotDeps, chatId: number, threadId: number
 export async function cmd_use(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/use" || text.startsWith("/use ")) {
+    const loc = chatLocale(deps, chatId);
     const sessionId = text.slice(4).trim();
     if (!sessionId) {
-      const placeholder = await send(t("loadingSessions")).catch(() => undefined) as { message_id?: number } | undefined;
+      const placeholder = await send(t("loadingSessions", loc)).catch(() => undefined) as { message_id?: number } | undefined;
       await C.showSessions(chatId, 0, placeholder?.message_id, threadId);
       return true;
     }
@@ -576,9 +593,10 @@ export function parseReadArgs(raw: string): { path: string; startLine: number } 
 export async function cmd_diff(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/diff") {
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send(t("noSession"));
+      await send(t("noSession", loc));
       return true;
     }
     try {
@@ -607,6 +625,7 @@ export async function cmd_diff(deps: BotDeps, chatId: number, threadId: number |
 
 export async function cmd_search(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   const m = text.match(/^\/search(?:\s+(.+))?$/);
   if (!m) return false;
   const term = (m[1] ?? "").trim();
@@ -617,7 +636,7 @@ export async function cmd_search(deps: BotDeps, chatId: number, threadId: number
   const s = await C.restoreActiveSession(chatId, threadId);
   const transcript = deps.transcript;
   if (!s || !transcript) {
-    await send(t("noSession"));
+    await send(t("noSession", loc));
     return true;
   }
   const blocks = transcript.blocksOf(s);

@@ -359,6 +359,33 @@ describe("permissions by @username", () => {
   });
 });
 
+describe("per-chat locale auto-detection", () => {
+  test("detects once per chat, never overrides a manual choice, and does not leak across chats", async () => {
+    const { deps } = makeHarness();
+    const { SettingsStore } = await import("../src/settings.js");
+    const settings = new SettingsStore(join(root, "settings"));
+    deps.settings = settings;
+    const chatA = -100111;
+    const chatB = -100222;
+
+    // First message in A: English -> auto-detect English.
+    await handleMessage(deps, msg({ chat: { id: chatA, type: "supergroup" }, from: { id: 42, username: "admin", language_code: "en" }, text: "hola" }));
+    expect(settings.get(chatA).locale).toBe("en");
+    // Chat B is isolated and starts in the default Spanish.
+    expect(settings.get(chatB).locale).toBe("es");
+
+    // B's first message (Spanish) locks Spanish; a later English member does not flip it.
+    await handleMessage(deps, msg({ chat: { id: chatB, type: "supergroup" }, from: { id: 42, username: "admin", language_code: "es" }, text: "hola" }));
+    await handleMessage(deps, msg({ chat: { id: chatB, type: "supergroup" }, from: { id: 42, username: "admin", language_code: "en" }, text: "hola" }));
+    expect(settings.get(chatB).locale).toBe("es");
+
+    // A manual choice in A wins over later detections.
+    settings.set(chatA, "locale", "es");
+    await handleMessage(deps, msg({ chat: { id: chatA, type: "supergroup" }, from: { id: 42, username: "admin", language_code: "en" }, text: "hola" }));
+    expect(settings.get(chatA).locale).toBe("es");
+  });
+});
+
 describe("file browser end-to-end", () => {
   test("/ls in a group lists the session directory through the real browser", async () => {
     const s = { ...makeSession(), directory: root } as ChatSession;

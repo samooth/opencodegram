@@ -1,7 +1,7 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { fitCallbackValue, resolveCallbackValue } from "./callback-data.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
-import { setLocale, t } from "./i18n.js";
+import { t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
 import { isRouteAdmin } from "./commands/shared.js";
 import type { InlineKeyboard } from "./apitypes.js";
@@ -10,8 +10,18 @@ import type { BotDeps } from "./context.js";
 import { fileErrorMessage } from "./files/index.js";
 import { renderForm, formKeyboard } from "./formui.js";
 import * as mcp from "./mcp.js";
-import { CARD_PRESETS, isSettingsKey, LABELS, PRESET_LABELS, renderSettingsPanel, settingsKeyboard } from "./settings.js";
-import type { CardPreset, ChatSettings } from "./settings.js";
+import {
+  CARD_PRESETS,
+  isSettingsKey,
+  labelFor,
+  nextCycleValue,
+  presetLabel,
+  renderSettingsPanel,
+  SETTING_CYCLES,
+  settingCategory,
+  settingsKeyboard,
+} from "./settings.js";
+import type { CardPreset, ChatSettings, SettingsCategory } from "./settings.js";
 import type { TelegramCallbackQuery } from "./telegram.js";
 import { listRepoDirectories, repoKeyboard, resolveRepoDirectory } from "./sessions.js";
 import { splitMarkdown } from "./transcript.js";
@@ -194,7 +204,8 @@ async function handleConnect(deps: BotDeps, cq: TelegramCallbackQuery, chatId: n
     if (lastPrompt && !items.some((i) => (i.role ?? i.type) === "user")) {
       items = [...items, { role: "user", text: lastPrompt }];
     }
-    const card = buildLastTurnCard(s ?? null, items, { sessionId, note: "✅ Sesión conectada" });
+    const loc = deps.settings.get(chatId).locale === "en" ? "en" : "es";
+    const card = buildLastTurnCard(s ?? null, items, { sessionId, note: t("connectedNote", loc), locale: loc });
     const html = card[0].html;
     const keyboard = card[0].keyboard ?? [];
     if (messageId) {
@@ -414,36 +425,54 @@ async function refreshSettingsPanel(
   threadId: number | undefined,
   messageId: number | undefined,
   settings: ChatSettings,
+  category?: SettingsCategory,
 ): Promise<void> {
   if (messageId === undefined) return;
   await deps.tg
-    .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings), {
+    .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, settings, category), {
       ...threadOpts(threadId),
-      reply_markup: { inline_keyboard: settingsKeyboard(settings) },
+      reply_markup: { inline_keyboard: settingsKeyboard(settings, category) },
     })
     .catch((err) => console.warn("[callbacks]", err?.message ?? err));
 }
 
-/** Advance a numeric setting through its presets, announce it and repaint the panel. */
+/** Advance a cycle setting to its next value, announce it and repaint the panel. */
 async function cycleSetting(
   deps: BotDeps,
   cq: TelegramCallbackQuery,
   chatId: number,
   threadId: number | undefined,
   messageId: number | undefined,
-  key: "previewLines" | "resourceHistory",
-  presets: number[],
+  key: keyof typeof SETTING_CYCLES,
+  category?: SettingsCategory,
 ): Promise<void> {
   const current = deps.settings.get(chatId)[key];
-  const next = presets[(presets.indexOf(current) + 1) % presets.length] ?? presets[0];
-  const settings = deps.settings.set(chatId, key, next);
-  await deps.tg.answerCallbackQuery(cq.id, `${LABELS[key]} → ${next}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  await refreshSettingsPanel(deps, chatId, threadId, messageId, settings);
+  const next = nextCycleValue(key, current);
+  if (next === undefined) {
+    await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    return;
+  }
+  const previous = deps.settings.get(chatId);
+  const settings = deps.settings.set(chatId, key, next as never);
+  const loc = previous.locale === "en" ? "en" : "es";
+  await deps.tg.answerCallbackQuery(cq.id, `${labelFor(key, loc)} → ${String(next)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  await refreshSettingsPanel(deps, chatId, threadId, messageId, settings, category);
+}
+
+const SETTINGS_CATEGORIES: SettingsCategory[] = ["card", "content", "resources"];
+
+function parseScopedSetting(data: string, prefix: string): { category?: SettingsCategory; key?: string; value?: string } {
+  const rest = data.slice(prefix.length);
+  const parts = rest.split(":");
+  if (SETTINGS_CATEGORIES.includes(parts[0] as SettingsCategory) && parts.length >= 2) {
+    return { category: parts[0] as SettingsCategory, key: parts[1], value: parts[2] };
+  }
+  return { key: parts[0], value: parts[1] };
 }
 
 async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   if (!data.startsWith("set:")) return;
-  const [, key, value] = data.split(":");
+  const { category, key, value } = parseScopedSetting(data, "set:");
   if (!key || !isSettingsKey(key)) {
     await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
@@ -467,9 +496,8 @@ async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
     parsedValue = value === "en" ? "en" : "es";
   else parsedValue = value === "true";
   const settings = deps.settings.set(chatId, key, parsedValue);
-  // Changing the UI language updates the process locale and refreshes the card.
+  // Changing the UI language refreshes the active card in that chat's locale.
   if (key === "locale") {
-    if (parsedValue === "en" || parsedValue === "es") setLocale(parsedValue);
     const active = deps.store.getActiveSession(chatId, threadId);
     if (active) void deps.status.publishCard(chatId, active).catch(() => {});
   }
@@ -506,25 +534,27 @@ async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
     }
   }
 
-  await deps.tg.answerCallbackQuery(cq.id, `${LABELS[key]} → ${String(parsedValue)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  await refreshSettingsPanel(deps, chatId, threadId, messageId, settings);
+  const loc = settings.locale === "en" ? "en" : "es";
+  await deps.tg.answerCallbackQuery(cq.id, `${labelFor(key, loc)} → ${String(parsedValue)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  await refreshSettingsPanel(deps, chatId, threadId, messageId, settings, category ?? settingCategory(key));
 }
 
 async function handleCycle(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   if (!data.startsWith("cycle:")) return;
-  const key = data.slice(6);
-  const presets = key === "previewLines" ? [20, 40, 80, 160] : key === "resourceHistory" ? [6, 12, 24] : undefined;
-  if (!presets) {
+  const { category, key } = parseScopedSetting(data, "cycle:");
+  if (!key || !isSettingsKey(key) || !SETTING_CYCLES[key]) {
     await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
-  await cycleSetting(deps, cq, chatId, threadId, messageId, key as "previewLines" | "resourceHistory", presets);
+  await cycleSetting(deps, cq, chatId, threadId, messageId, key as keyof typeof SETTING_CYCLES, category ?? settingCategory(key as keyof ChatSettings));
 }
 
 /** P1.6: apply a named style bundle from /settings and persist it per chat. */
 async function handlePreset(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
   if (!data.startsWith("preset:")) return;
   const preset = data.slice("preset:".length) as CardPreset;
+  const current = deps.settings.get(chatId);
+  const loc = current.locale === "en" ? "en" : "es";
   if (!CARD_PRESETS.includes(preset)) {
     await deps.tg.answerCallbackQuery(cq.id, "Estilo desconocido").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
@@ -542,7 +572,7 @@ async function handlePreset(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
     active.shellDoneCollapsed = !settings.toolsExpanded;
     void deps.status.publishCard(chatId, active).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   }
-  await deps.tg.answerCallbackQuery(cq.id, `🎛 Estilo: ${PRESET_LABELS[preset]}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  await deps.tg.answerCallbackQuery(cq.id, `🎛 ${loc === "en" ? "Style" : "Estilo"}: ${presetLabel(preset, loc)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   await refreshSettingsPanel(deps, chatId, threadId, messageId, settings);
 }
 
@@ -631,6 +661,35 @@ async function handlePermUI(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
 
 /** ◀ Volver: restore the previous button view in the SAME message. */
 async function handleSettingsBack(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
+  if (!data.startsWith("settings:")) return;
+  if (data.startsWith("settings:cat:")) {
+    const cat = data.slice("settings:cat:".length) as SettingsCategory;
+    if (!SETTINGS_CATEGORIES.includes(cat)) return;
+    await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    const s = deps.settings.get(chatId);
+    if (messageId !== undefined) {
+      await deps.tg
+        .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, s, cat), {
+          ...threadOpts(threadId),
+          reply_markup: { inline_keyboard: settingsKeyboard(s, cat) },
+        })
+        .catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    }
+    return;
+  }
+  if (data === "settings:home") {
+    await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    const s = deps.settings.get(chatId);
+    if (messageId !== undefined) {
+      await deps.tg
+        .editRichMessage(chatId, messageId, renderSettingsPanel(chatId, s), {
+          ...threadOpts(threadId),
+          reply_markup: { inline_keyboard: settingsKeyboard(s) },
+        })
+        .catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    }
+    return;
+  }
   if (data !== "settings:back") return;
   await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   // Settings opened from a session card (⚙️): go back to that card, with its
@@ -729,7 +788,7 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
   if (data === "panel:settings") {
     await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     if (!isRouteAdmin(deps, chatId, threadId, cq.from?.id)) {
-      await tg.sendRichMessage(chatId, t("onlyAdminSettings"), threadOpts(threadId)).catch(() => {});
+      await tg.sendRichMessage(chatId, t("onlyAdminSettings", settings.get(chatId).locale), threadOpts(threadId)).catch(() => {});
       return;
     }
     const s = settings.get(chatId);

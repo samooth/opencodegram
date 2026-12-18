@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS } from "../src/settings.js";
+import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS, settingsKeyboard, renderSettingsPanel, SETTINGS_KEYS } from "../src/settings.js";
 
 const TEST_ROOT = "/tmp/opencode";
 
@@ -66,6 +66,14 @@ describe("SettingsStore", () => {
     expect(store.get(100).cardBehavior).toBe("refloat_keep");
   });
 
+  test("tracks whether a key was explicitly stored for a chat", () => {
+    const store = new SettingsStore(dataDir);
+    expect(store.has(100, "locale")).toBe(false);
+    store.set(100, "locale", "en");
+    expect(store.has(100, "locale")).toBe(true);
+    expect(store.has(200, "locale")).toBe(false);
+  });
+
   test("style presets are persisted per chat and normalize unknown names", () => {
     const store = new SettingsStore(dataDir);
     expect(store.get(100).cardPreset).toBe("balanced");
@@ -90,5 +98,79 @@ describe("SettingsStore", () => {
     expect(terminal.shellExpanded).toBe(true);
     expect(terminal.previewLines).toBe(80);
     expect(CARD_PRESETS).toContain("verbose");
+  });
+
+  test("switching presets leaves no residue from the previous style", async () => {
+    const { PRESET_SETTINGS } = await import("../src/settings.js");
+    const styleKeys = [...new Set(Object.values(PRESET_SETTINGS).flatMap((p) => Object.keys(p)))] as Array<keyof typeof DEFAULT_SETTINGS>;
+    const freshDir = mkdtempSync(join(TEST_ROOT, "ocg-settings-fresh-"));
+    try {
+      const store = new SettingsStore(dataDir);
+      store.set(100, "locale", "en");
+      store.set(100, "celebrateOnDone", true);
+      store.set(100, "previewLines", 80);
+
+      store.applyPreset(100, "terminal");
+      const minimal = store.applyPreset(100, "minimal");
+      const freshMinimal = new SettingsStore(freshDir).applyPreset(200, "minimal");
+      for (const key of styleKeys) expect(minimal[key]).toEqual(freshMinimal[key]);
+
+      const terminal = store.applyPreset(100, "terminal");
+      const freshTerminal = new SettingsStore(join(freshDir, "t")).applyPreset(200, "terminal");
+      for (const key of styleKeys) expect(terminal[key]).toEqual(freshTerminal[key]);
+
+      expect(minimal.cardTheme).toBe("auto");
+      expect(minimal.diffStyle).toBe("simple");
+      expect(terminal.locale).toBe("en");
+      expect(terminal.celebrateOnDone).toBe(true);
+      expect(terminal.previewLines).toBe(80);
+    } finally {
+      rmSync(freshDir, { recursive: true, force: true });
+    }
+  });
+
+  test("settings keyboard exposes every user-facing setting through sections", () => {
+    const seen = new Set<string>();
+    const visit = (kb: Array<Array<{ text: string; callback_data: string }>>) => {
+      for (const row of kb) {
+        for (const button of row) {
+          expect(button.text.length).toBeGreaterThan(0);
+          expect(Buffer.byteLength(button.callback_data, "utf8")).toBeLessThanOrEqual(64);
+          const setMatch = button.callback_data.match(/^set:(?:(?:card|content|resources):)?([A-Za-z]+):/);
+          const cycleMatch = button.callback_data.match(/^cycle:(?:(?:card|content|resources):)?([A-Za-z]+)$/);
+          if (setMatch) seen.add(setMatch[1]);
+          else if (cycleMatch) seen.add(cycleMatch[1]);
+          else if (button.callback_data.startsWith("preset:")) seen.add("cardPreset");
+        }
+      }
+    };
+    const root = settingsKeyboard(DEFAULT_SETTINGS);
+    visit(root);
+    const rootData = root.flat().map((b) => b.callback_data);
+    expect(rootData).toContain("settings:cat:card");
+    expect(rootData).toContain("settings:cat:content");
+    expect(rootData).toContain("settings:cat:resources");
+    for (const cat of ["card", "content", "resources"] as const) visit(settingsKeyboard(DEFAULT_SETTINGS, cat));
+    const expected = SETTINGS_KEYS.filter((key) => key !== "onboardingStep");
+    expect(expected.filter((key) => !seen.has(key))).toEqual([]);
+  });
+
+  test("settings panel and keyboard follow the chat's own locale", () => {
+    const es = { ...DEFAULT_SETTINGS, locale: "es" as const };
+    const en = { ...DEFAULT_SETTINGS, locale: "en" as const };
+    expect(renderSettingsPanel(1, es)).toContain("Ajustes");
+    expect(renderSettingsPanel(1, es)).toContain("Toca un botón");
+    expect(renderSettingsPanel(2, en)).toContain("Settings");
+    expect(renderSettingsPanel(2, en)).toContain("Tap a button");
+
+    const esRoot = settingsKeyboard(es).flat().map((b) => b.text).join(" | ");
+    const enRoot = settingsKeyboard(en).flat().map((b) => b.text).join(" | ");
+    expect(esRoot).toContain("Tarjeta");
+    expect(enRoot).toContain("Card");
+
+    const esCard = settingsKeyboard(es, "card").flat().map((b) => b.text).join(" | ");
+    const enCard = settingsKeyboard(en, "card").flat().map((b) => b.text).join(" | ");
+    expect(esCard).toContain("Tema del card");
+    expect(enCard).toContain("Card theme");
   });
 });

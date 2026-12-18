@@ -1,4 +1,11 @@
+import type { Locale } from "../i18n.js";
 import type { BotDeps, SendFn } from "../context.js";
+
+/** UI locale persisted for a chat (defaults to Spanish). */
+export function chatLocale(deps: BotDeps, chatId: number): Locale {
+  const raw = deps.settings?.get?.(chatId)?.locale;
+  return raw === "en" ? "en" : "es";
+}
 
 export function ctx(deps: BotDeps) {
   const { config, tg, oc, panels, sessions, files, store } = deps;

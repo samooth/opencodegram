@@ -14,7 +14,7 @@ import type { ThreadRole } from "../permissions.js";
 import { renderSettingsPanel, settingsKeyboard } from "../settings.js";
 import { esc, truncate } from "../util.js";
 import { renderTodos } from "../todos.js";
-import { ctx, isRouteAdmin } from "./shared.js";
+import { ctx, chatLocale, isRouteAdmin } from "./shared.js";
 import { RESOURCE_WIDGET_HTML } from "../widgets.js";
 import { issueWebCode } from "../webauth.js";
 import { rejectPermissionWithReason } from "../permission-reason.js";
@@ -24,14 +24,15 @@ import { sessionDirectory, sessionDirectoryOrNull } from "../util.js";
 
 export async function cmd_start(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
+  const loc = chatLocale(deps, chatId);
   const onboarding = deps.settings.get(chatId).onboardingStep ?? 0;
   if (text === "/start") {
     // P2: progressive onboarding — a short demo first, then one tip each time.
     const tips = [
-      "👋 <b>Bienvenido a opencodegram</b>\n\nDemo rápida: escribe un mensaje y verás un card con estado, acciones y recibo.\n\nPrueba <code>/status</code> para abrir el panel.",
-      "💡 <b>Tip 1:</b> en el card, <code>▾ Más</code> abre todos los controles y <code>📖 Leer</code> muestra el historial paginado.",
-      "💡 <b>Tip 2:</b> con <code>/settings</code> eliges un estilo (Minimal, Balanceado, Detallado, Terminal) y activas la celebración 🎉.",
-      "✅ <b>Ya estás listo.</b> Usa <code>/commands</code> para descubrir todo.",
+      t("startWelcome", loc),
+      t("startTip1", loc),
+      t("startTip2", loc),
+      t("startDone", loc),
     ];
     const tip = tips[Math.min(onboarding, tips.length - 1)];
     deps.settings.set?.(chatId, "onboardingStep", Math.min(onboarding + 1, tips.length - 1));
@@ -55,10 +56,11 @@ export async function cmd_web(deps: BotDeps, chatId: number, threadId: number | 
   }
   if (chatId < 0) {
     // Groups: only inline buttons — no web links or tokens are shared here.
+    const loc = chatLocale(deps, chatId);
     await send("🎛 Mission Control solo está disponible en chat privado. Aquí tienes los controles:", {
       reply_markup: { inline_keyboard: [[
-        { text: t("status"), callback_data: "panel:status" },
-        { text: t("sessions"), callback_data: "panel:sessions" },
+        { text: t("status", loc), callback_data: "panel:status" },
+        { text: t("sessions", loc), callback_data: "panel:sessions" },
       ]] },
     });
     return true;
@@ -108,7 +110,7 @@ export async function cmd_settings(deps: BotDeps, chatId: number, threadId: numb
   if (text === "/settings") {
     // Settings apply to the whole chat, so only its admins may change them.
     if (!isRouteAdmin(deps, chatId, threadId, userId)) {
-      await send(t("onlyAdminSettings"));
+      await send(t("onlyAdminSettings", chatLocale(deps, chatId)));
       return true;
     }
     const settings = C.settings.get(chatId);
@@ -121,7 +123,8 @@ export async function cmd_settings(deps: BotDeps, chatId: number, threadId: numb
 export async function cmd_models(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/models" || text === "/model") {
-    const placeholder = await send(t("loadingModels")).catch(() => undefined) as { message_id?: number } | undefined;
+    const loc = chatLocale(deps, chatId);
+    const placeholder = await send(t("loadingModels", loc)).catch(() => undefined) as { message_id?: number } | undefined;
     await C.showModels(chatId, 0, placeholder?.message_id, threadId, undefined, undefined, { userId });
     return true;
   }
@@ -131,25 +134,26 @@ export async function cmd_models(deps: BotDeps, chatId: number, threadId: number
 export async function cmd_agents(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/agents" || text === "/agent") {
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send("No hay sesión activa.");
+      await send(t("noSession", loc));
       return true;
     }
     const directory = sessionDirectoryOrNull(s, C.config);
     const agents = await C.oc.listAgents(directory);
     if (!agents.length) {
-      await send("no agents available. Configure agents in OpenCode.");
+      await send(t("noAgents", loc));
       return true;
     }
     const rows = (agents as Named[]).map((a) => `<tr><td><b>${esc(a.name ?? a.id ?? "")}</b></td><td>${esc(truncate(a.description ?? "", 90))}</td></tr>`).join("");
-    const table = `<table><tr><th>Agent</th><th>Description</th></tr>${rows}</table>`;
+    const table = `<table><tr><th>${esc(t("colAgent", loc))}</th><th>${esc(t("colDescription", loc))}</th></tr>${rows}</table>`;
     const keyboard = (agents as Named[])
       .map((a) => ({ id: namedHandle(a), label: a.name ?? a.id ?? "" }))
       .filter((a) => a.id !== "")
       .map((a) => [{ text: a.label, callback_data: fitCallbackValue("agent:", a.id) }]);
-    keyboard.push([{ text: t("panel"), callback_data: "panel:home" }]);
-    await send(`<b>Agents</b>\n\n${table}`, { reply_markup: { inline_keyboard: keyboard } });
+    keyboard.push([{ text: t("panel", loc), callback_data: "panel:home" }]);
+    await send(`<b>${esc(t("agentsTitle", loc))}</b>\n\n${table}`, { reply_markup: { inline_keyboard: keyboard } });
     return true;
   }
   return false;
@@ -158,38 +162,41 @@ export async function cmd_agents(deps: BotDeps, chatId: number, threadId: number
 export async function cmd_skills(deps: BotDeps, chatId: number, threadId: number | undefined, text: string, send: SendFn, userId?: number): Promise<boolean | void> {
   const C = ctx(deps);
   if (text === "/skills" || text === "/skill") {
+    const loc = chatLocale(deps, chatId);
     const s = await C.restoreActiveSession(chatId, threadId);
     const directory = sessionDirectory(s, C.config);
     const skills = await C.oc.listSkills(directory);
     if (!skills.length) {
-      await send("no skills available.");
+      await send(t("noSkills", loc));
       return true;
     }
     const rows = (skills as Named[]).map((k) => `<tr><td><b>${esc(k.name ?? k.id ?? "")}</b></td><td>${esc(truncate(k.description ?? "", 90))}</td></tr>`).join("");
-    const table = `<table><tr><th>Skill</th><th>Description</th></tr>${rows}</table>`;
+    const table = `<table><tr><th>${esc(t("colSkill", loc))}</th><th>${esc(t("colDescription", loc))}</th></tr>${rows}</table>`;
     const json = JSON.stringify((skills as Named[]).map((k) => ({ id: k.id ?? k.name ?? "", name: k.name ?? k.id ?? "" })), null, 2);
     const keyboard = (skills as Named[])
       .map((k) => ({ id: namedHandle(k), label: k.name ?? k.id ?? "" }))
       .filter((k) => k.id !== "")
       .map((k) => [{ text: k.label, callback_data: fitCallbackValue("skill:", k.id) }]);
-    keyboard.push([{ text: t("panel"), callback_data: "panel:home" }]);
-    await send(`<b>Skills</b>\n\n${table}\n\n<pre>${esc(json)}</pre>`, { reply_markup: { inline_keyboard: keyboard } });
+    keyboard.push([{ text: t("panel", loc), callback_data: "panel:home" }]);
+    await send(`<b>${esc(t("skillsTitle", loc))}</b>\n\n${table}\n\n<pre>${esc(json)}</pre>`, { reply_markup: { inline_keyboard: keyboard } });
     return true;
   }
   if (text.startsWith("/skill ")) {
+    const loc = chatLocale(deps, chatId);
     let s = await C.restoreActiveSession(chatId, threadId);
     if (!s) {
-      await send("Usa /sessions para activar una o envía un mensaje para crearla.", { reply_markup: { inline_keyboard: [[{ text: "📂 Sessions", callback_data: "panel:sessions" }, { text: "➕ New", callback_data: "panel:new" }]] } });
+      await send(t("skillNoSession", loc), { reply_markup: { inline_keyboard: [[{ text: t("sessions", loc), callback_data: "panel:sessions" }, { text: t("newButton", loc), callback_data: "panel:new" }]] } });
       return true;
     }
     const id = text.slice(7).trim();
     if (!id) {
-      await send("Uso: /skill <id>");
+      await send(t("skillUsage", loc));
       return true;
     }
     try {
       await C.oc.loadSkill(s.sessionId, id);
-      await send(`Loaded skill <b>${esc(id)}</b>.\\n<pre>{ "id": "${esc(id)}" }</pre>`);    } catch (err) {
+      await send(`${esc(t("skillLoaded", loc))}: <b>${esc(id)}</b>.\n<pre>{ "id": "${esc(id)}" }</pre>`);
+    } catch (err) {
       await send(`❌ ${esc(String(err))}`);
     }
     return true;

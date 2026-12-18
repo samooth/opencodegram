@@ -590,6 +590,35 @@ describe("handleCallback", () => {
     expect(edits).toEqual(["<b>OpenCodegram</b>"]);
   });
 
+  test("settings:cat opens a section in place and set/cycle stay in that section", async () => {
+    const deps = makeDeps();
+    const { SettingsStore } = await import("../src/settings.js");
+    const settings = new SettingsStore(join(root, "data"));
+    deps.settings = settings;
+    const edits: Array<{ html: string; opts: any }> = [];
+    deps.tg.editRichMessage = async (_chatId: number, _messageId: number, html: string, opts: any) => { edits.push({ html, opts }); return { message_id: 5 }; };
+    let sends = 0;
+    deps.tg.sendRichMessage = async () => { sends++; return { message_id: 9 }; };
+
+    await handleCallback(deps, { id: "s1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "settings:cat:card" } as any);
+    expect(sends).toBe(0);
+    const cardButtons = edits[0].opts.reply_markup.inline_keyboard.flat();
+    const cardData = cardButtons.map((b: any) => b.callback_data);
+    expect(cardData).toContain("settings:home");
+    const themeButton = cardButtons.find((b: any) => b.callback_data === "cycle:card:cardTheme");
+    expect(themeButton).toBeDefined();
+
+    await handleCallback(deps, { id: "s2", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: themeButton.callback_data } as any);
+    expect(settings.get(123).cardTheme).toBe("light");
+    const afterData = edits[1].opts.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+    expect(afterData).toContain("cycle:card:cardTheme");
+    expect(afterData).toContain("settings:home");
+
+    await handleCallback(deps, { id: "s3", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "settings:home" } as any);
+    const homeData = edits[2].opts.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+    expect(homeData).toContain("settings:cat:card");
+  });
+
   test("perm:always works for a thread operator", async () => {
     const deps = makeDeps();
     deps.config.ALLOWED_TELEGRAM_USER_IDS = "2";
