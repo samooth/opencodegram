@@ -26,7 +26,7 @@
     "build": "tsc -p ."
   },
   "dependencies": {
-    "@opencode/client": "2.5.1",
+    "@opencode/client": "2.6.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
