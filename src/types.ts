@@ -39,6 +39,8 @@ export type ChatSession = {
   compacting?: boolean;
   compactionSummary?: string;
   compactionError?: string;
+  /** Message currently showing the compaction start/end notice. */
+  compactionMessageId?: number;
   cpuHistory?: number[];
   /** Accumulated session cost reported by OpenCode, when available. */
   cost?: number;

@@ -328,16 +328,28 @@ async function compactionNotice(
   text: string,
 ): Promise<void> {
   const { tg, store, updateStatus } = deps;
+  const html = sessionHeader(s ?? null, sessionId) + text;
+  // Edit the existing compaction notice when there is one, so a manual
+  // /compact produces a single message that goes from "compacting" to the
+  // final summary instead of a new message per event.
+  if (s?.compactionMessageId) {
+    const id = s.compactionMessageId;
+    const edited = await tg.editRichMessage(chatId, id, html).then(() => true).catch(() => false);
+    if (edited) {
+      if (s.statusMessageId) updateStatus(chatId, s, true).catch((err) => console.warn("[events]", err?.message ?? err));
+      return;
+    }
+    s.compactionMessageId = undefined;
+  }
   if (s?.statusMessageId) {
     updateStatus(chatId, s, true).catch((err) => console.warn("[events]", err?.message ?? err));
     return;
   }
-  const message = await tg.sendRichMessage(
-    chatId,
-    sessionHeader(s ?? null, sessionId) + text,
-    threadOpts(threadId),
-  ).catch(() => undefined);
-  if (message?.message_id) store.rememberMessageSession(chatId, message.message_id, sessionId);
+  const message = await tg.sendRichMessage(chatId, html, threadOpts(threadId)).catch(() => undefined);
+  if (message?.message_id) {
+    if (s) s.compactionMessageId = message.message_id;
+    store.rememberMessageSession(chatId, message.message_id, sessionId);
+  }
 }
 
 const handleSessionToolProgress: EventHandler = async (event, deps) =>
@@ -549,6 +561,7 @@ const handleSessionCompactionEnded: EventHandler = async (event, deps) => {
     s.compactionSummary = summary ? (summary + (tokenText ? `\n${tokenText.trim()}` : "")) : (s.compactionSummary ?? "");
   }
   await compactionNotice(deps, s, sessionId!, chatId, threadId, `📦 <b>Compactación completada</b>${tokenText}${summaryBody ? "\n" + summaryBody : ""}`);
+  if (s) s.compactionMessageId = undefined;
   logger.info("events", "compaction.ended", { sessionId, chatId, threadId, summaryLen: summary.length, usedStatus: !!(s?.statusMessageId) });
 };
 
@@ -568,6 +581,7 @@ const handleSessionCompactionFailed: EventHandler = async (event, deps) => {
     s.compactionError = msg;
   }
   await compactionNotice(deps, s, sessionId!, chatId, threadId, `❌ <b>Error al compactar</b>: ${esc(msg)}`);
+  if (s) s.compactionMessageId = undefined;
   logger.warn("events", "compaction.failed", { sessionId, chatId, threadId, error: msg });
 };
 

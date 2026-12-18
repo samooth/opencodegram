@@ -290,10 +290,23 @@ export async function cmd_compact(deps: BotDeps, chatId: number, threadId: numbe
       return true;
     }
     try {
-      await send("Compacting session…");
-      void C.oc.compactSession(s.sessionId)
-        .then(() => send("Session compacted."))
-        .catch((err) => send(`❌ ${esc(String(err))}`));
+      // One message per compaction: the start notice is edited in place by
+      // the compaction events (started/ended/failed) instead of piling up
+      // separate messages. A live status card absorbs those notices itself.
+      if (!s.statusMessageId) {
+        const msg = (await send("📦 <b>Compactando contexto…</b>").catch(() => undefined)) as { message_id?: number } | undefined;
+        if (msg?.message_id) {
+          s.compactionMessageId = msg.message_id;
+          C.store.rememberMessageSession(chatId, msg.message_id, s.sessionId);
+        }
+      }
+      void C.oc.compactSession(s.sessionId).catch(async (err) => {
+        const text = `❌ <b>Error al compactar</b>: ${esc(String(err))}`;
+        const id = s.compactionMessageId;
+        s.compactionMessageId = undefined;
+        if (id) await C.tg.editRichMessage(chatId, id, text).catch(() => {});
+        else await send(text).catch(() => {});
+      });
     } catch (err) {
       await send(`❌ ${esc(String(err))}`);
     }

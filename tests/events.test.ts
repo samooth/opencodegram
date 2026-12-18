@@ -107,6 +107,44 @@ describe("subagent thread inheritance", () => {
   });
 });
 
+describe("compaction notices", () => {
+  test("start and end share one message instead of sending two", async () => {
+    const { deps, store } = makeDeps();
+    const sid = "ses_compact_once";
+    const s = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false } as any;
+    store.sessionsById.set(sid, s);
+    store.chatBySession.set(sid, 100);
+    const sent: string[] = [];
+    const edits: Array<{ id: number; html: string }> = [];
+    deps.tg.sendRichMessage = async (_c: number, html: string) => { sent.push(html); return { message_id: 500 + sent.length }; };
+    deps.tg.editRichMessage = async (_c: number, id: number, html: string) => { edits.push({ id, html }); return {}; };
+    await handleEvent({ type: "session.compaction.started", data: { sessionID: sid } }, deps);
+    await handleEvent({ type: "session.compaction.ended", data: { sessionID: sid, text: "resumen" } }, deps);
+    expect(sent.length).toBe(1);
+    expect(edits.length).toBe(1);
+    expect(edits[0].id).toBe(501);
+    expect(edits[0].html).toContain("Compactación completada");
+    expect(edits[0].html).toContain("resumen");
+    expect(s.compactionMessageId).toBeUndefined();
+  });
+
+  test("a live status card absorbs the notice without opening a message", async () => {
+    const { deps, store } = makeDeps();
+    const sid = "ses_compact_live";
+    const s = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false, statusMessageId: 42 } as any;
+    store.sessionsById.set(sid, s);
+    store.chatBySession.set(sid, 100);
+    let sent = 0;
+    let updated = 0;
+    deps.tg.sendRichMessage = async () => { sent++; return { message_id: 1 }; };
+    deps.updateStatus = async () => { updated++; };
+    await handleEvent({ type: "session.compaction.started", data: { sessionID: sid } }, deps);
+    await handleEvent({ type: "session.compaction.ended", data: { sessionID: sid, text: "x" } }, deps);
+    expect(sent).toBe(0);
+    expect(updated).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe("retry notices", () => {
   test("retry-scheduled notice carries the session header", async () => {
     const { deps, store } = makeDeps();

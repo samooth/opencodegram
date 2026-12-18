@@ -495,3 +495,47 @@ describe("/new repository keyboard", () => {
     expect(data).toContain("repopage:1");
   });
 });
+
+describe("/compact single notice", () => {
+  test("sends one message and reuses it for the compaction events", async () => {
+    const { SessionStore } = await import("../src/store.js");
+    const { handleEvent } = await import("../src/events.js");
+    const store = new SessionStore(join(root, "compact-data"));
+    const sid = "ses_compact_cmd";
+    const s: any = { sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false };
+    store.sessionsById.set(sid, s);
+    store.chatBySession.set(sid, 100);
+    const sends: string[] = [];
+    const edits: Array<{ id: number; html: string }> = [];
+    let compacted: string | undefined;
+    const tg = {
+      sendRichMessage: async (_c: number, html: string) => { sends.push(html); return { message_id: 501 }; },
+      editRichMessage: async (_c: number, id: number, html: string) => { edits.push({ id, html }); return {}; },
+    };
+    const deps = {
+      config: {},
+      tg,
+      oc: { compactSession: async (id: string) => { compacted = id; } },
+      store,
+      sessions: { restoreActiveSession: async () => s },
+      panels: {},
+      files: {},
+      settings: { get: () => ({}) },
+    } as any;
+    const send: SendFn = (html, opts) => tg.sendRichMessage(100, html, opts) as any;
+    const handled = await handleCommand(deps, 100, undefined, "/compact", send);
+    expect(handled).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(compacted).toBe(sid);
+    expect(sends.length).toBe(1);
+    expect(s.compactionMessageId).toBe(501);
+
+    await handleEvent({ type: "session.compaction.started", data: { sessionID: sid } }, deps);
+    await handleEvent({ type: "session.compaction.ended", data: { sessionID: sid, text: "resumen" } }, deps);
+    expect(sends.length).toBe(1);
+    expect(edits.length).toBe(2);
+    expect(edits[1].id).toBe(501);
+    expect(edits[1].html).toContain("Compactación completada");
+    expect(s.compactionMessageId).toBeUndefined();
+  });
+});
