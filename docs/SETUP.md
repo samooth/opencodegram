@@ -135,8 +135,8 @@ docker compose logs -f
 ```
 
 > Prebuilt public images for the current release are on GHCR
-> (`ghcr.io/samooth/opencodegram:0.8.5` for the bot and
-> `ghcr.io/samooth/opencodegram-opencode:0.8.5` for the OpenCode server) — see
+> (`ghcr.io/samooth/opencodegram:0.8.6` for the bot and
+> `ghcr.io/samooth/opencodegram-opencode:0.8.6` for the OpenCode server) — see
 > "Prebuilt images (GHCR)" in the README to pin them instead of building.
 
 ### 4. Provider API keys
