@@ -414,6 +414,43 @@ describe("rate-limit reset in retry notices", () => {
   });
 });
 
+describe("model fallback", () => {
+  function fallbackSetup(model = { id: "deepseek-v4.1-flash-free", providerID: "opencode" }) {
+    const { deps, store } = makeDeps();
+    const sid = "ses_fallback";
+    const session = {
+      sessionId: sid, buffer: "", reasoningBuffer: "", toolCalls: [], toolCallDetails: [], stopped: false,
+      targetChatId: 100, model, promptStartTime: 1000, statusFinished: false,
+    } as any;
+    store.sessionsById.set(sid, session);
+    store.chatBySession.set(sid, 100);
+    store.lastPromptBySession.set(sid, "haz algo");
+    deps.config = { FALLBACK_MODEL: "opencode/subq-savant-1.4-free", AUTO_RETRY_ENABLED: true } as any;
+    const switched: any[] = [];
+    deps.oc.switchModel = async (sessionId: string, next: any) => { switched.push({ sessionId, next }); };
+    return { deps, session, switched, sid };
+  }
+
+  test("a rate-limit failure switches the session to the fallback model", async () => {
+    const { deps, session, switched, sid } = fallbackSetup();
+    const { notePromptSent, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    notePromptSent(sid, "haz algo");
+    await handleEvent({ type: "session.execution.failed", data: { sessionID: sid, error: { message: "429 rate limit exceeded" } } }, deps);
+    expect(switched).toEqual([{ sessionId: sid, next: { providerID: "opencode", id: "subq-savant-1.4-free" } }]);
+    expect(session.model.id).toBe("subq-savant-1.4-free");
+    resetAutoRetryForTests();
+  });
+
+  test("no switch when the session already runs the fallback", async () => {
+    const { deps, switched, sid } = fallbackSetup({ id: "subq-savant-1.4-free", providerID: "opencode" });
+    const { notePromptSent, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    notePromptSent(sid, "haz algo");
+    await handleEvent({ type: "session.execution.failed", data: { sessionID: sid, error: { message: "429 rate limit exceeded" } } }, deps);
+    expect(switched).toEqual([]);
+    resetAutoRetryForTests();
+  });
+});
+
 describe("reasoning text delivery", () => {
   test("text.ended recovers reasoning parts the stream did not send", async () => {
     const { deps, store } = makeDeps();

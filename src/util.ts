@@ -108,6 +108,22 @@ export function copyTextButton(
   return { text: label, copy_text: { text: value } };
 }
 
+/** Parse a "provider/model#variant" reference; undefined when malformed. */
+export function parseModelRef(ref: string | undefined): { providerID: string; id: string; variant?: string } | undefined {
+  const value = (ref ?? "").trim();
+  if (!value) return undefined;
+  const hash = value.indexOf("#");
+  const modelPart = hash >= 0 ? value.slice(0, hash) : value;
+  const variant = hash >= 0 ? value.slice(hash + 1) : "";
+  const slash = modelPart.indexOf("/");
+  if (slash <= 0 || slash === modelPart.length - 1) return undefined;
+  return {
+    providerID: modelPart.slice(0, slash),
+    id: modelPart.slice(slash + 1),
+    ...(variant ? { variant } : {}),
+  };
+}
+
 /** Plain-text version of a rich HTML message, for clipboard fallbacks. Decodes entities once (&amp; last). */
 export function htmlToPlainText(html: string): string {
   return html

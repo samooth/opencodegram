@@ -64,6 +64,9 @@ temporales pequeños y límpialos al terminar.
   `REPOS_DIR`, `REPOSITORIES_DIRECTORY`, `REPOSITORIES_DIR`, `PROJECTS_DIRECTORY`,
   `PROJECTS_DIR`, `OPENCODE_REPOS_DIRECTORY`, `OPENCODE_REPOS_DIR` (first one set
   wins, in that order).
+- Model fallback: `FALLBACK_MODEL` (`providerID/modelID[#variant]`, optional).
+  When the primary model hits a provider limit or an exhausted quota, the
+  session switches to it and the turn is retried there.
 - Agent backend: `AGENT_BACKEND` (`opencode|kilo|opencodex`, default
   `opencode`) picks the server the daemon talks to: `kilo` (KiloCode,
   `kilo serve`, an OpenCode fork with the same API) reads `KILO_BASE_URL`, and
@@ -201,7 +204,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (645 tests across 57 files):
+`bun test` covers (648 tests across 57 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to

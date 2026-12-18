@@ -180,3 +180,13 @@ describe("htmlToPlainText", () => {
     expect(htmlToPlainText(html)).toBe("Hola <mundo> & 'amigo'\nSegunda\nlínea &lt;literal&gt;");
   });
 });
+
+describe("parseModelRef", () => {
+  test("splits provider, model and optional variant", async () => {
+    const { parseModelRef } = await import("../src/util.js");
+    expect(parseModelRef("opencode/subq-savant-1.4-free")).toEqual({ providerID: "opencode", id: "subq-savant-1.4-free" });
+    expect(parseModelRef("opencode/deepseek-v4.1-flash-free#max")).toEqual({ providerID: "opencode", id: "deepseek-v4.1-flash-free", variant: "max" });
+    expect(parseModelRef("sin-barra")).toBeUndefined();
+    expect(parseModelRef("")).toBeUndefined();
+  });
+});

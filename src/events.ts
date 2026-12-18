@@ -23,6 +23,7 @@ import type { TranscriptManager } from "./transcriptmanager.js";
 import { renderResourceBlock } from "./resources.js";
 import { recordTurnStatFromSession } from "./stats.js";
 import { cleanShellOutput } from "./status-render.js";
+import { parseModelRef } from "./util.js";
 import { dtrace } from "./debuglog.js";
 
 export type EventsDeps = {
@@ -1266,6 +1267,28 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
     // retry loop while letting rate limits and 5xx/network failures back in.
     const failure = classifyFailure(msg);
     const reset = parseResetHint(msg);
+    // Optional model fallback: a provider limit or an exhausted quota is fixed
+    // by switching models, not by retrying the same one (the prompt cache of
+    // the old model is lost, which is expected when it is failing).
+    let switchedToFallback = false;
+    if (sessionId && config?.FALLBACK_MODEL && (failure.kind === "rate-limit" || failure.kind === "quota")) {
+      const fallback = parseModelRef(config.FALLBACK_MODEL);
+      const current = s?.model;
+      if (fallback && (!current || current.id !== fallback.id || current.providerID !== fallback.providerID)) {
+        try {
+          await oc.switchModel(sessionId, fallback);
+          if (s) s.model = { ...fallback };
+          switchedToFallback = true;
+          await tg.sendRichMessage(
+            chatId,
+            sessionHeader(s ?? null, sessionId) + `↪️ Cambiando al modelo de respaldo: <code>${esc(fallback.providerID)}/${esc(fallback.id)}</code>`,
+            threadOpts(resolveThreadId(sessionId)),
+          ).catch((err) => console.warn("[events]", err?.message ?? err));
+        } catch (err) {
+          console.warn("[events] fallback model switch failed", err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
     if (failure.ocAlreadyRetrying) {
       logger.info("events", "execution.failed.oc_retrying", { sessionId, msg: msg.slice(0, 120) });
     }
@@ -1282,7 +1305,7 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
 
     // Retry only prompts sent by this process and only up to
     // AUTO_RETRY_MAX_ATTEMPTS. Stale prompts restored from disk are ignored.
-    const decision = autoRetry && failure.retryable && !failure.ocAlreadyRetrying && sessionId && promptForRetry
+    const decision = autoRetry && (failure.retryable || switchedToFallback) && !failure.ocAlreadyRetrying && sessionId && promptForRetry
       ? decideRetry(sessionId as string, promptForRetry as string, config, reset?.delayMs)
       : ({ action: "none" } as const);
 

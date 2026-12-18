@@ -12,6 +12,11 @@ const schema = z.object({
   AGENT_BACKEND: z.enum(["opencode", "kilo", "opencodex"]).default("opencode"),
   KILO_BASE_URL: z.string().url().optional(),
   OPENCODEX_BASE_URL: z.string().url().optional(),
+  /**
+   * Model to switch to when the primary one hits a provider limit or an
+   * exhausted quota, as "providerID/modelID[#variant]". Unset = no fallback.
+   */
+  FALLBACK_MODEL: z.string().optional(),
   OPENCODE_DIRECTORY: z.string().optional(),
   REPOS_DIRECTORY: z.string().optional(),
   REPOS_DIR: z.string().optional(),
