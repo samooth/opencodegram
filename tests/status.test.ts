@@ -116,11 +116,11 @@ describe("status finishStatus", () => {
     expect(reactions).toHaveLength(1);
   });
 
-  test("startStatus shows activity detail when a think/shell/tool toggle is on", async () => {
+  test("startStatus expands activity detail according to toolsExpanded", async () => {
     const status = createStatusManager({
       tg: { editRichMessage: async () => ({ message_id: 1 }), sendRichMessage: async () => ({ message_id: 2 }) } as any,
       threadOptsFor: () => ({}),
-      getSettings: () => ({ showThinking: false, showShell: false, showTools: true }) as any,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showThinking: false, showShell: false, showTools: true, toolsExpanded: true }) as any,
       pendingEdits: new Map(),
       rememberCot: () => {},
       rememberStatusMessage: () => {},
@@ -129,6 +129,21 @@ describe("status finishStatus", () => {
     const s = makeSession({ activityExpanded: false });
     await status.startStatus(7, s);
     expect(s.activityExpanded).toBe(true);
+  });
+
+  test("startStatus leaves activity detail collapsed when toolsExpanded is off", async () => {
+    const status = createStatusManager({
+      tg: { editRichMessage: async () => ({ message_id: 1 }), sendRichMessage: async () => ({ message_id: 2 }) } as any,
+      threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, toolsExpanded: false }) as any,
+      pendingEdits: new Map(),
+      rememberCot: () => {},
+      rememberStatusMessage: () => {},
+      forgetStatusMessage: () => {},
+    });
+    const s = makeSession({ activityExpanded: true });
+    await status.startStatus(7, s);
+    expect(s.activityExpanded).toBe(false);
   });
 });
 
@@ -985,5 +1000,87 @@ describe("tool stats visibility", () => {
     await status.publishCard(7, s);
 
     expect(published[0]?.extraBottom ?? "").toContain("🔧 2");
+  });
+});
+
+describe("card gating and collapse wiring", () => {
+  function makeManager(settings: Record<string, unknown>) {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => settings,
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+    return { status, published };
+  }
+
+  test("live card hides the activity section when thinking, tools and latest thought are off", async () => {
+    const { status, published } = makeManager({ ...DEFAULT_SETTINGS, showThinking: false, showTools: false, showLatestThought: false });
+    const { createTurnActivity, recordThought } = await import("../src/activity.js");
+    const activity = createTurnActivity();
+    recordThought(activity, "no debería verse");
+    const s = makeSession({ activity, thoughtsCollapsed: true });
+    await status.publishCard(7, s);
+    expect(published[0]?.extraTop ?? "").not.toContain("Pensamiento");
+  });
+
+  test("finished card expansion follows activityExpanded, not the block toggle", async () => {
+    const { status, published } = makeManager({ ...DEFAULT_SETTINGS });
+    const { createTurnActivity, recordThought } = await import("../src/activity.js");
+    const activity = createTurnActivity();
+    recordThought(activity, "pensamiento del turno");
+    const s = makeSession({ statusFinished: true, activity, activityExpanded: false, thoughtsDoneCollapsed: false, promptStartTime: Date.now() - 1000 });
+    await status.publishCard(7, s);
+    expect(published[0]?.extraTop ?? "").toContain("<blockquote expandable>💭 Pensamientos (1)");
+
+    s.activityExpanded = true;
+    await status.publishCard(7, s);
+    expect(published[1]?.extraTop ?? "").toContain("<blockquote>💭 Pensamientos (1)");
+  });
+
+  test("startStatus collapses the shell by default", async () => {
+    const { status } = makeManager({ ...DEFAULT_SETTINGS });
+    const s = makeSession({});
+    await status.startStatus(7, s);
+    expect(s.shellCollapsed).toBe(true);
+    expect(s.shellDoneCollapsed).toBe(true);
+  });
+
+  test("startStatus expands the shell when the profile asks for it", async () => {
+    const { status } = makeManager({ ...DEFAULT_SETTINGS, ...PRESET_SETTINGS.terminal });
+    const s = makeSession({});
+    await status.startStatus(7, s);
+    expect(s.shellCollapsed).toBe(false);
+    expect(s.shellDoneCollapsed).toBe(false);
+    expect(s.reasoningCollapsed).toBe(true);
+    expect(s.thoughtsCollapsed).toBe(true);
+  });
+});
+
+describe("shell entries are not duplicated", () => {
+  test("activity hides shell rows when the dedicated shell block is on", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, showTools: false, showShell: true }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+    const { createTurnActivity, recordTool } = await import("../src/activity.js");
+    const activity = createTurnActivity();
+    recordTool(activity, "bash", "bun test", { at: 1000 });
+    const s = makeSession({
+      activity,
+      activityExpanded: true,
+      toolCallDetails: [{ id: "1", name: "bash", input: JSON.stringify({ command: "bun test" }), status: "success" }],
+    });
+    await status.publishCard(7, s);
+    const top = published[0]?.extraTop ?? "";
+    expect(top.match(/Shell \(1\)/g)?.length).toBe(1);
   });
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatSession, CardView } from "./types.js";
 import { pendingEditsKey, type SessionStore } from "./store.js";
-import type { ChatSettings } from "./settings.js";
+import { collapseFlagsFor, type ChatSettings } from "./settings.js";
 import { isEditTool, isTodoTool, extractEditFile, formatEditDiff, editStats } from "./editutil.js";
 import { clampText, colorDiff, copyTextButton, esc, isFormTool, markdownToHtml, sessionHeader, shortSessionId, stripAgentMonologue, stripRestatedPrompt, threadOpts, toolIcon, truncate, truncateMiddle } from "./util.js";
 import { throttleGap } from "./ratethrottle.js";
@@ -18,6 +18,11 @@ import { renderTodos } from "./todos.js";
 import { capDiff, detectTestRun, getToolSummary, isShellTool, lastReasoning, parseToolInput, relativeEditPath, renderLiveAnswer, renderToolStats, renderVirtualShell, renderThinkingBottom, renderLatestToolBottom, renderTurnReceipt, renderTurnFooter, renderBusBlock, renderSkillBlock, shortToolArg, summarizeEdits, turnTelemetry, StatusDeps } from "./status-render.js";
 
 export type StatusManager = ReturnType<typeof createStatusManager>;
+
+/** Whether the card shows the compact activity section at all. */
+function showActivitySection(settings: ChatSettings): boolean {
+  return settings.showThinking || settings.showTools || settings.showLatestThought;
+}
 
 /** Show which subagent sessions belong to this turn, not just a counter. */
 function renderSubagentBlock(s: ChatSession, store: SessionStore | undefined): string {
@@ -144,8 +149,10 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // thoughts, reasoning and tools independently as they stream in.
     // 💭 Pensamiento (compact activity: thoughts, reads, tools) goes first;
     // the model's raw reasoning stays right below it.
-    const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showTools);
-    if (activityBlock) {
+    // The dedicated shell block owns shell entries: hide them here to avoid
+    // printing the same commands twice.
+    const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showShell);
+    if (activityBlock && showActivitySection(settings)) {
       const collapsed = s.thoughtsCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:thoughts:${s.sessionId}">💭 Pensamiento ${collapsed ? "▸" : "▾"}</tg-button></tg-button-row>`);
       if (!collapsed) {
@@ -236,11 +243,13 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
         else if (answerHtml.preview) lines.push(`<blockquote expandable><i>${esc(truncateMiddle(answerHtml.preview, 140))}</i></blockquote>`);
       }
     }
-    // Skills get their own line at the bottom, with a puzzle-piece icon.
-    const skills = renderSkillBlock(s.toolCallDetails);
-    if (skills) lines.push(skills);
-    const bus = renderBusBlock(s.toolCallDetails, s.sessionId, s.busCollapsed);
-    if (bus) lines.push(bus);
+    // Skills and bus traffic are tool-derived blocks: they follow showTools.
+    if (settings.showTools) {
+      const skills = renderSkillBlock(s.toolCallDetails);
+      if (skills) lines.push(skills);
+      const bus = renderBusBlock(s.toolCallDetails, s.sessionId, s.busCollapsed);
+      if (bus) lines.push(bus);
+    }
     // Toolcall statistics + clock/prompt live in `bottom`, which the card
     // layout treats as protected tail (it trims history, never this). Putting
     // them here also keeps a SINGLE message id at the very bottom.
@@ -285,13 +294,13 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     else lines.push(`<p><i>${doneState} ${s.stopped ? "Parado" : s.lastTurnError ? "Falló" : "Lista"}</i></p>`);
     // One state indicator only: the bold receipt at the bottom.
     // 1) Pensamiento (compact activity, collapsed).
-    if (settings.showThinking || settings.showLatestThought) {
+    if (showActivitySection(settings)) {
       const tc = s.thoughtsDoneCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:thoughts:${s.sessionId}">💭 Pensamiento ${tc ? "▸" : "▾"}</tg-button></tg-button-row>`);
       if (!tc) {
         // Keep the actual thought text. "low" verbosity used here made
         // detailCap = 0, so toggling back showed only labels with no content.
-        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.thoughtsDoneCollapsed !== true, settings.showTools);
+        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell);
         if (doneActivity) lines.push(clampText(doneActivity, 8000).replace(/\n…$/, ""));
       } else {
         const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
@@ -338,11 +347,11 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     const todosBlock = todosForCard(s);
     if (todosBlock) lines.push(todosBlock);
     if (s.detached) lines.push("<p><i>🔀 En segundo plano · otra sesión ocupa la pestaña.</i></p>");
-    const doneSkills = renderSkillBlock(s.toolCallDetails);
+    const doneSkills = settings.showTools ? renderSkillBlock(s.toolCallDetails) : "";
     if (doneSkills) lines.push(doneSkills);
     const doneEdits = renderEditSection(chatId, s, settings, store);
     if (doneEdits) lines.push(doneEdits);
-    const doneBus = renderBusBlock(s.toolCallDetails, s.sessionId, s.busCollapsed);
+    const doneBus = settings.showTools ? renderBusBlock(s.toolCallDetails, s.sessionId, s.busCollapsed) : "";
     if (doneBus) lines.push(doneBus);
     // Receipt keeps only the outcome (edits/test); prompt and telemetry are
     // already at the top, exactly like the live card.
@@ -514,10 +523,10 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     s.toolCalls = [];
     s.toolCallDetails = [];
     s.activity = createTurnActivity();
-    // The thinking/shell/tool toggles are the user's choice to see those
-    // blocks. Honour them up front so the card never hides details behind
-    // "▾ Detalles" when the user already asked to see them in Settings.
-    s.activityExpanded = settings.showThinking || settings.showShell || settings.showTools;
+    // The visibility toggles decide which blocks exist; the expand toggles
+    // decide how each section starts folded. One helper keeps the live card,
+    // the finished card and the settings panel in agreement.
+    Object.assign(s, collapseFlagsFor(settings));
     // Each turn starts with the answer visible: the user asked to follow it
     // live instead of watching it vanish on every tool call.
     s.answerCollapsed = false;
@@ -573,12 +582,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
         store?.beginTurn?.(s);
         // beginTurn resets collapse flags to false; apply the profile's
         // expansion preferences after it so the presets actually take effect.
-        s.reasoningCollapsed = !settings.thinkingExpanded;
-        s.thoughtsCollapsed = !settings.showThinking;
-        s.shellCollapsed = !settings.toolsExpanded;
-        s.reasoningDoneCollapsed = !settings.thinkingExpanded;
-        s.thoughtsDoneCollapsed = !settings.showThinking;
-        s.shellDoneCollapsed = !settings.toolsExpanded;
+        Object.assign(s, collapseFlagsFor(settings));
         s.transcriptFollow = true;
         // Respect the user's cardBehavior. With "tarjeta nueva" (refloat) each
         // turn gets its own message — forcing fixed here broke that choice and
@@ -915,9 +919,10 @@ ${esc(cot)}</blockquote>`);
     // Reading order: Pensamiento → Razonamiento → Respuesta. The receipt goes
     // at the very end so the answer is the last thing the user reads.
     if (!settings.compactFinal) {
-      if (settings.showThinking || settings.showLatestThought) {
-        // Finished card: detail always collapsed, independent of the profile.
-        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), target.thoughtsDoneCollapsed !== true, settings.showTools);
+      if (showActivitySection(settings)) {
+        // Finished card: the detail rows follow the same expand flag as the
+        // live card, and shell entries stay in the shell block below.
+        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), target.activityExpanded === true, settings.showShell);
         if (activityBlock) lines.push(activityBlock);
       }
       if (inlineThinking && settings.showThinking && !target.stopped && target.reasoningBuffer.trim()) {

@@ -32,6 +32,19 @@ export function presetLabel(preset: CardPreset, loc: Locale = "es"): string {
   return (PRESET_LABELS_I18N[preset] ?? PRESET_LABELS_I18N.balanced)[loc];
 }
 
+const CUSTOM_LABEL_I18N = { es: "Personalizado", en: "Custom" } as const;
+
+const PRESET_DESCRIPTIONS_I18N: Record<CardPreset, { es: string; en: string }> = {
+  minimal: { es: "Solo respuesta, último pensamiento y stats.", en: "Answer, latest thought and stats only." },
+  balanced: { es: "Pensamiento, shell y recursos con topes medios.", en: "Thought, shell and resources with medium caps." },
+  verbose: { es: "Todo abierto y sin recortes.", en: "Everything open, no compact caps." },
+  terminal: { es: "Shell desplegado, diff unificado y tema oscuro.", en: "Expanded shell, unified diff and dark theme." },
+};
+
+export function presetDescription(preset: CardPreset, loc: Locale = "es"): string {
+  return (PRESET_DESCRIPTIONS_I18N[preset] ?? PRESET_DESCRIPTIONS_I18N.balanced)[loc];
+}
+
 /** Overlay applied on top of the current settings when a preset is selected. */
 export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
   minimal: {
@@ -47,7 +60,9 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
     // tool stats line at the bottom.
     showShell: false,
     showCot: false,
-    showLatestThought: false,
+    // Keep only the collapsed preview of the last thought; the full reasoning
+    // stays hidden. compactFinal trims the finished card to the answer.
+    showLatestThought: true,
     showLatestTool: false,
     showPartialText: false,
     showResourceUsage: false,
@@ -87,6 +102,7 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
     showToolInput: true,
     thinkingExpanded: true,
     toolsExpanded: true,
+    shellExpanded: true,
     compactFinal: false,
   },
   terminal: {
@@ -113,6 +129,46 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
  * diffStyle/cardTheme/tool-input) into Minimal.
  */
 export const PRESET_STYLE_KEYS = [...new Set(Object.values(PRESET_SETTINGS).flatMap((preset) => Object.keys(preset)))] as Array<keyof ChatSettings>;
+
+/** Whether every style key matches the bundle of `preset` (non-style keys are ignored). */
+export function settingsMatchPreset(settings: ChatSettings, preset: CardPreset): boolean {
+  const overlay = PRESET_SETTINGS[preset];
+  for (const key of PRESET_STYLE_KEYS) {
+    const expected = (overlay[key] ?? DEFAULT_SETTINGS[key]) as unknown;
+    if ((settings[key] as unknown) !== expected) return false;
+  }
+  return true;
+}
+
+/** Preset whose bundle exactly matches the current settings, or undefined when customized. */
+export function activeStylePreset(settings: ChatSettings): CardPreset | undefined {
+  return CARD_PRESETS.find((preset) => settingsMatchPreset(settings, preset));
+}
+
+/**
+ * Collapse state derived from the user's settings at the start of a turn:
+ * thinkingExpanded -> reasoning, toolsExpanded -> activity detail,
+ * shellExpanded -> shell section; thoughts follow showThinking.
+ */
+export function collapseFlagsFor(settings: ChatSettings): {
+  activityExpanded: boolean;
+  reasoningCollapsed: boolean;
+  thoughtsCollapsed: boolean;
+  shellCollapsed: boolean;
+  reasoningDoneCollapsed: boolean;
+  thoughtsDoneCollapsed: boolean;
+  shellDoneCollapsed: boolean;
+} {
+  return {
+    activityExpanded: settings.toolsExpanded,
+    reasoningCollapsed: !settings.thinkingExpanded,
+    thoughtsCollapsed: !settings.showThinking,
+    shellCollapsed: !settings.shellExpanded,
+    reasoningDoneCollapsed: !settings.thinkingExpanded,
+    thoughtsDoneCollapsed: !settings.showThinking,
+    shellDoneCollapsed: !settings.shellExpanded,
+  };
+}
 
 /** Whether the final answer should also be delivered as its own Telegram message. */
 export function wantsSeparateAnswer(st: {
@@ -481,9 +537,10 @@ export function settingsKeyboard(settings: ChatSettings, category?: SettingsCate
   if (!category) {
     // Root: back, style presets, display mode, section entries and language.
     keyboard.push([{ text: t("back", loc), callback_data: "settings:back" }]);
+    const activePreset = activeStylePreset(settings);
     for (let i = 0; i < CARD_PRESETS.length; i += 2) {
       keyboard.push(CARD_PRESETS.slice(i, i + 2).map((preset) => ({
-        text: `${settings.cardPreset === preset ? "✅ " : ""}${presetLabel(preset, loc)}`,
+        text: `${activePreset === preset ? "✅ " : ""}${presetLabel(preset, loc)}`,
         callback_data: `preset:${preset}`,
       })));
     }
@@ -545,11 +602,12 @@ export function settingsKeyboard(settings: ChatSettings, category?: SettingsCate
   return keyboard;
 }
 
-/** Compact settings view: buttons only, no long explanation block. */
+/** Compact settings view: buttons plus one short line about the active style. */
 export function renderSettingsPanel(chatId: number, settings: ChatSettings, category?: SettingsCategory): string {
   const loc: Locale = settings.locale === "en" ? "en" : "es";
   const profile = valueLabel(settings.displayMode === "unified" ? "unified" : "flexible", loc);
-  const preset = presetLabel(settings.cardPreset ?? DEFAULT_SETTINGS.cardPreset, loc);
+  const preset = activeStylePreset(settings);
+  const presetText = preset ? presetLabel(preset, loc) : CUSTOM_LABEL_I18N[loc];
   const base = t("settingsTitle", loc);
   const section = category === "card"
     ? t("settingsSectionCard", loc)
@@ -559,7 +617,10 @@ export function renderSettingsPanel(chatId: number, settings: ChatSettings, cate
         ? t("settingsSectionResources", loc)
         : "";
   const heading = section ? `${base} › ${section}` : base;
-  return `⚙️ <b>${esc(heading)}</b> · <code>${chatId}</code>\n<i>${esc(profile)} · ${esc(preset)}</i>\n<i>${esc(t("settingsHint", loc))}</i>`;
+  const description = preset
+    ? `\n<i>${esc(presetDescription(preset, loc))}</i>`
+    : `\n<i>${esc(loc === "en" ? "Tweaked from a preset." : "Ajustado respecto a un estilo.")}</i>`;
+  return `⚙️ <b>${esc(heading)}</b> · <code>${chatId}</code>\n<i>${esc(profile)} · ${esc(presetText)}</i>${description}\n<i>${esc(t("settingsHint", loc))}</i>`;
 }
 
 export function isSettingsKey(value: string): value is keyof ChatSettings {

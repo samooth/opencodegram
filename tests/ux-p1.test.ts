@@ -47,7 +47,7 @@ describe("P1.2 live action summary", () => {
     const store = { lastPromptBySession: new Map(), getTodos: () => [], beginTurn: () => {} } as any;
     const status = createStatusManager({
       tg: {} as any, threadOptsFor: () => ({}),
-      getSettings: () => ({ ...DEFAULT_SETTINGS, cardVerbosity: "medium", showTools: false } as ChatSettings),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, cardVerbosity: "medium", showTools: false, showShell: false } as ChatSettings),
       pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
       store, transcript,
     } as any);

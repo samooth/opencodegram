@@ -12,6 +12,7 @@ import { renderForm, formKeyboard } from "./formui.js";
 import * as mcp from "./mcp.js";
 import {
   CARD_PRESETS,
+  collapseFlagsFor,
   isSettingsKey,
   labelFor,
   nextCycleValue,
@@ -436,6 +437,31 @@ async function refreshSettingsPanel(
     .catch((err) => console.warn("[callbacks]", err?.message ?? err));
 }
 
+/** Settings that own the card's collapse state; other keys only repaint it. */
+const COLLAPSE_SETTINGS_KEYS = new Set<string>([
+  "showThinking", "showTools", "showShell",
+  "thinkingExpanded", "toolsExpanded", "shellExpanded",
+  "cardPreset",
+]);
+
+/**
+ * Repaint the active card after a settings change. Collapse flags are
+ * re-derived only for the keys that own them, so an unrelated toggle never
+ * folds a section the user opened by hand.
+ */
+function refreshActiveCard(
+  deps: BotDeps,
+  chatId: number,
+  threadId: number | undefined,
+  settings: ChatSettings,
+  key?: string,
+): void {
+  const active = deps.store.getActiveSession(chatId, threadId);
+  if (!active) return;
+  if (key && COLLAPSE_SETTINGS_KEYS.has(key)) Object.assign(active, collapseFlagsFor(settings));
+  void deps.status.publishCard(chatId, active).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+}
+
 /** Advance a cycle setting to its next value, announce it and repaint the panel. */
 async function cycleSetting(
   deps: BotDeps,
@@ -454,6 +480,7 @@ async function cycleSetting(
   }
   const previous = deps.settings.get(chatId);
   const settings = deps.settings.set(chatId, key, next as never);
+  refreshActiveCard(deps, chatId, threadId, settings, key);
   const loc = previous.locale === "en" ? "en" : "es";
   await deps.tg.answerCallbackQuery(cq.id, `${labelFor(key, loc)} → ${String(next)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   await refreshSettingsPanel(deps, chatId, threadId, messageId, settings, category);
@@ -496,33 +523,9 @@ async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
     parsedValue = value === "en" ? "en" : "es";
   else parsedValue = value === "true";
   const settings = deps.settings.set(chatId, key, parsedValue);
-  // Changing the UI language refreshes the active card in that chat's locale.
-  if (key === "locale") {
-    const active = deps.store.getActiveSession(chatId, threadId);
-    if (active) void deps.status.publishCard(chatId, active).catch(() => {});
-  }
-
-  // Toggles that change the card's visible blocks must refresh it immediately
-  // instead of waiting for the next turn.
-  if (
-    key === "showThinking" || key === "showShell" || key === "showTools" ||
-    key === "showResourceUsage" || key === "showPartialText" || key === "showCot" ||
-    key === "showFinalInCard" || key === "compactCard" || key === "sectionsExpanded"
-  ) {
-    const active = deps.store.getActiveSession(chatId, threadId);
-    if (active) {
-      if (key === "showThinking" || key === "showShell" || key === "showTools") {
-        active.activityExpanded = settings.showThinking || settings.showShell || settings.showTools;
-      }
-      active.reasoningCollapsed = !settings.thinkingExpanded;
-      active.thoughtsCollapsed = !settings.showThinking;
-      active.shellCollapsed = !settings.toolsExpanded;
-      active.reasoningDoneCollapsed = !settings.thinkingExpanded;
-      active.thoughtsDoneCollapsed = !settings.showThinking;
-      active.shellDoneCollapsed = !settings.toolsExpanded;
-      void deps.status.publishCard(chatId, active).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    }
-  }
+  // Any setting that changes the card repaints it immediately instead of
+  // waiting for the next turn; collapse flags follow their own keys.
+  refreshActiveCard(deps, chatId, threadId, settings, key);
 
   if (key === "displayMode") {
     if (parsedValue === "unified") {
@@ -561,17 +564,7 @@ async function handlePreset(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
   }
   const settings = deps.settings.applyPreset(chatId, preset);
   // Refresh the active card so the new profile is visible immediately.
-  const active = deps.store.getActiveSession(chatId, threadId);
-  if (active) {
-    active.activityExpanded = settings.showThinking || settings.showShell || settings.showTools;
-    active.reasoningCollapsed = !settings.thinkingExpanded;
-    active.thoughtsCollapsed = !settings.showThinking;
-    active.shellCollapsed = !settings.toolsExpanded;
-    active.reasoningDoneCollapsed = !settings.thinkingExpanded;
-    active.thoughtsDoneCollapsed = !settings.showThinking;
-    active.shellDoneCollapsed = !settings.toolsExpanded;
-    void deps.status.publishCard(chatId, active).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-  }
+  refreshActiveCard(deps, chatId, threadId, settings, "cardPreset");
   await deps.tg.answerCallbackQuery(cq.id, `🎛 ${loc === "en" ? "Style" : "Estilo"}: ${presetLabel(preset, loc)}`).catch((err) => console.warn("[callbacks]", err?.message ?? err));
   await refreshSettingsPanel(deps, chatId, threadId, messageId, settings);
 }

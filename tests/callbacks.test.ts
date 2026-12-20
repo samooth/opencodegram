@@ -1006,3 +1006,68 @@ describe("new session from the sessions folder", () => {
     expect(sent.some((html) => html.includes("fuera del directorio permitido"))).toBe(true);
   });
 });
+
+describe("settings repaint the card", () => {
+  test("a collapse setting refreshes the card flags immediately", async () => {
+    const deps = makeDeps();
+    const { SettingsStore } = await import("../src/settings.js");
+    deps.settings = new SettingsStore(join(root, "data"));
+    const s = {
+      sessionId: "ses_flags",
+      reasoningCollapsed: true, reasoningDoneCollapsed: true,
+      thoughtsCollapsed: true, thoughtsDoneCollapsed: true,
+      shellCollapsed: true, shellDoneCollapsed: true,
+    } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.store.rememberActiveRoute(123, undefined, s.sessionId);
+    let published = 0;
+    deps.status.publishCard = async () => { published++; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "set:thinkingExpanded:true" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(s.reasoningCollapsed).toBe(false);
+    expect(s.reasoningDoneCollapsed).toBe(false);
+    // Keys this setting does not own stay untouched.
+    expect(s.shellCollapsed).toBe(true);
+    expect(published).toBe(1);
+  });
+
+  test("a cycled setting also repaints the card", async () => {
+    const deps = makeDeps();
+    const { SettingsStore } = await import("../src/settings.js");
+    deps.settings = new SettingsStore(join(root, "data"));
+    const s = { sessionId: "ses_cycle", shellCollapsed: true, shellDoneCollapsed: true } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.store.rememberActiveRoute(123, undefined, s.sessionId);
+    let published = 0;
+    deps.status.publishCard = async () => { published++; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "cycle:card:cardVerbosity" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(deps.settings.get(123).cardVerbosity).toBe("high");
+    // A cycle that does not own collapse flags still repaints the card.
+    expect(s.shellCollapsed).toBe(true);
+    expect(published).toBe(1);
+  });
+
+  test("applying a preset syncs the card flags too", async () => {
+    const deps = makeDeps();
+    const { SettingsStore } = await import("../src/settings.js");
+    deps.settings = new SettingsStore(join(root, "data"));
+    const s = { sessionId: "ses_preset", shellCollapsed: true, shellDoneCollapsed: true, activityExpanded: false } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.store.rememberActiveRoute(123, undefined, s.sessionId);
+    let published = 0;
+    deps.status.publishCard = async () => { published++; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "preset:terminal" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(s.shellCollapsed).toBe(false);
+    expect(s.shellDoneCollapsed).toBe(false);
+    expect(s.activityExpanded).toBe(true);
+    expect(published).toBe(1);
+  });
+});

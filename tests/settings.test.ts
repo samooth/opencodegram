@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS, settingsKeyboard, renderSettingsPanel, SETTINGS_KEYS } from "../src/settings.js";
+import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS, settingsKeyboard, renderSettingsPanel, SETTINGS_KEYS, activeStylePreset, collapseFlagsFor, presetDescription, PRESET_STYLE_KEYS, settingCategory } from "../src/settings.js";
 
 const TEST_ROOT = "/tmp/opencode";
 
@@ -172,5 +172,60 @@ describe("SettingsStore", () => {
     const enCard = settingsKeyboard(en, "card").flat().map((b) => b.text).join(" | ");
     expect(esCard).toContain("Tema del card");
     expect(enCard).toContain("Card theme");
+  });
+
+  test("presets are recognized from the settings and turn into Personalizado when tweaked", () => {
+    const store = new SettingsStore(dataDir);
+    expect(activeStylePreset(DEFAULT_SETTINGS)).toBe("balanced");
+    for (const preset of CARD_PRESETS) {
+      const applied = store.applyPreset(100 + CARD_PRESETS.indexOf(preset), preset);
+      expect(activeStylePreset(applied)).toBe(preset);
+    }
+    // A style key diverging from the bundle means a custom profile...
+    const tweaked = store.set(100, "cardTheme", "dark");
+    expect(activeStylePreset(tweaked)).toBeUndefined();
+    expect(renderSettingsPanel(100, tweaked)).toContain("Personalizado");
+    // ...but a key the presets do not manage keeps the preset intact.
+    const stillBalanced = store.set(101, "previewLines", 80);
+    expect(activeStylePreset(stillBalanced)).toBe("balanced");
+    expect(renderSettingsPanel(101, stillBalanced)).toContain("Balanceado");
+  });
+
+  test("every preset has a short description in both locales", () => {
+    for (const preset of CARD_PRESETS) {
+      expect(presetDescription(preset, "es").length).toBeGreaterThan(0);
+      expect(presetDescription(preset, "en").length).toBeGreaterThan(0);
+    }
+  });
+
+  test("every preset style key is reachable from the settings panel", () => {
+    for (const key of PRESET_STYLE_KEYS) expect(settingCategory(key)).toBeDefined();
+  });
+
+  test("collapse flags follow their own settings", () => {
+    const flags = collapseFlagsFor({
+      ...DEFAULT_SETTINGS,
+      thinkingExpanded: true,
+      toolsExpanded: false,
+      shellExpanded: true,
+      showThinking: false,
+    });
+    expect(flags.reasoningCollapsed).toBe(false);
+    expect(flags.reasoningDoneCollapsed).toBe(false);
+    expect(flags.thoughtsCollapsed).toBe(true);
+    expect(flags.thoughtsDoneCollapsed).toBe(true);
+    expect(flags.activityExpanded).toBe(false);
+    expect(flags.shellCollapsed).toBe(false);
+    expect(flags.shellDoneCollapsed).toBe(false);
+  });
+
+  test("terminal expands the shell while minimal hides it", () => {
+    const store = new SettingsStore(dataDir);
+    const terminal = store.applyPreset(1, "terminal");
+    expect(collapseFlagsFor(terminal).shellCollapsed).toBe(false);
+    expect(terminal.showThinking).toBe(false);
+    const minimal = store.applyPreset(2, "minimal");
+    expect(minimal.showShell).toBe(false);
+    expect(minimal.showLatestThought).toBe(true);
   });
 });
