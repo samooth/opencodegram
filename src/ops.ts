@@ -40,7 +40,7 @@ async function load(){
   const icon=s.error?'🔴':s.working?'🟡':'🟢';
   return '<div class="card"><h2>'+icon+' '+esc(s.id.slice(0,12))+'</h2>'+
    '<p class="'+st+'">'+(s.error?esc(s.error.slice(0,80)):s.working?'Trabajando…':s.stopped?'Detenido':'Lista')+'</p>'+
-   '<p class="muted">'+esc(s.model||'sin modelo')+' · '+s.tokens+' tok'+(s.cost?' · $'+s.cost.toFixed(4):'')+'</p>'+
+   '<p class="muted">'+esc(s.model||'sin modelo')+' · '+(s.tokens||0)+' tok'+(typeof s.cost==='number'&&s.cost?' · $'+s.cost.toFixed(4):'')+'</p>'+
    '<p class="muted">'+esc((s.prompt||'').slice(0,90))+'</p></div>';
  }).join('')||'<p class="muted">Sin sesiones.</p>';
 }

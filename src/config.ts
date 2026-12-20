@@ -56,7 +56,7 @@ const schema = z.object({
   WEBHOOK_MODE: z.string().optional().default("false").transform((v) => v === "true" || v === "1"),
   WEBHOOK_URL: z.string().url().optional(),
   WEBHOOK_SECRET: z.string().optional(),
-  WEBHOOK_PORT: z.coerce.number().int().positive().default(8443),
+  WEBHOOK_PORT: z.coerce.number().int().nonnegative().default(8443),
   WEBHOOK_PATH: z.string().default("/telegram/webhook"),
   VOICE_TRANSCRIBER: z.string().optional(),
   VOICE_TRANSCRIBER_ARGS: z.string().optional(),

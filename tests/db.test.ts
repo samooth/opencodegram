@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { closeDatabase, dbStats, getDatabase, importAllJson, jsonRead, jsonWrite, vacuum } from "../src/db.js";
 import { PermissionStore } from "../src/permissions.js";
@@ -57,6 +57,28 @@ describe("SQLite central store", () => {
     const db = getDatabase(dataDir);
     const row = db.query("SELECT canonical FROM kv_state WHERE key = ?").get("delivery.json") as { canonical: string };
     expect(row.canonical).toBe('{"v":2}');
+  });
+
+  test("coalesces mirror writes and flushes them on read", () => {
+    const file = join(dataDir, "active.json");
+    jsonWrite(file, { a: 1 });
+    jsonWrite(file, { a: 2 });
+    // The first write lands immediately; the second is queued, not on disk.
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ a: 1 });
+    expect(jsonRead<{ a: number }>(file)).toEqual({ a: 2 });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ a: 2 });
+  });
+
+  test("a stale mirror within the same second does not overwrite newer SQLite state", () => {
+    const file = join(dataDir, "active.json");
+    jsonWrite(file, { v: 1 });
+    jsonRead(file); // flush the mirror
+    const db = getDatabase(dataDir);
+    const row = db.query("SELECT updated_at FROM kv_state WHERE key = ?").get("active.json") as { updated_at: number };
+    // Simulate a backup restored with an mtime 200 ms BEFORE the last write.
+    writeFileSync(file, JSON.stringify({ v: 0 }));
+    utimesSync(file, new Date(row.updated_at - 200), new Date(row.updated_at - 200));
+    expect(jsonRead<{ v: number }>(file)).toEqual({ v: 1 });
   });
 
   test("imports all top-level JSON files eagerly", () => {

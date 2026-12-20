@@ -54,7 +54,9 @@ export function createWebhookServer(deps: BotDeps): WebhookServer {
           finished = true;
           response.statusCode = 413;
           response.end("Payload Too Large");
-          request.destroy();
+          // Drain the rest instead of destroying the socket: destroying right
+          // after end() can abort the response before the client reads it.
+          request.resume();
           return;
         }
         chunks.push(chunk);

@@ -167,7 +167,9 @@ export class TelegramClient {
     } catch (err) {
       clearTimeout(timer);
       dtrace("tg", "NETFAIL", { traceId, method, attempt, error: String(err).slice(0, 120) });
-      if (attempt < 2 && !isEdit) {
+      // getUpdates is retried by the poll loop with its own backoff: retrying
+      // here too would stall a single outage for minutes.
+      if (attempt < 2 && !isEdit && method !== "getUpdates") {
         await new Promise((r) => setTimeout(r, 1000));
         return this.call<T>(method, body, attempt + 1);
       }

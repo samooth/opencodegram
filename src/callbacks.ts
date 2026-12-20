@@ -1,7 +1,7 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { fitCallbackValue, resolveCallbackValue } from "./callback-data.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
-import { t } from "./i18n.js";
+import { t, type Locale } from "./i18n.js";
 import { handleCommand } from "./commands.js";
 import { isRouteAdmin } from "./commands/shared.js";
 import type { InlineKeyboard } from "./apitypes.js";
@@ -41,6 +41,10 @@ import { clearRetryNotice } from "./events.js";
 import { join } from "node:path";
 import { handleTranscriptPage, handleCardView, handleHistory, handleHistoryFormatPicker, handlePagePicker, handlePickerJump } from "./callbacks/history.js";
 import { schedulePermissionReasonTimeout } from "./permission-reason.js";
+
+/** Locale configured for a chat, for toasts outside the settings panel. */
+const chatLocale = (deps: BotDeps, chatId: number): Locale =>
+  deps.settings.get(chatId).locale === "en" ? "en" : "es";
 
 type CallbackHandler = (
   deps: BotDeps,
@@ -235,7 +239,7 @@ async function handleRuncmd(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
   }
   deps.pendingConfirmations.delete(key);
   if (!isRouteAdmin(deps, chatId, threadId, cq.from?.id)) {
-    await deps.tg.answerCallbackQuery(cq.id, "Solo admin").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("adminOnly", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   await deps.tg.answerCallbackQuery(cq.id, "Ejecutando…").catch((err) => console.warn("[callbacks]", err?.message ?? err));
@@ -475,7 +479,7 @@ async function cycleSetting(
   const current = deps.settings.get(chatId)[key];
   const next = nextCycleValue(key, current);
   if (next === undefined) {
-    await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("unknownOption", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   const previous = deps.settings.get(chatId);
@@ -501,7 +505,7 @@ async function handleSet(deps: BotDeps, cq: TelegramCallbackQuery, chatId: numbe
   if (!data.startsWith("set:")) return;
   const { category, key, value } = parseScopedSetting(data, "set:");
   if (!key || !isSettingsKey(key)) {
-    await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("unknownOption", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   let parsedValue: ChatSettings[keyof ChatSettings];
@@ -546,7 +550,7 @@ async function handleCycle(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
   if (!data.startsWith("cycle:")) return;
   const { category, key } = parseScopedSetting(data, "cycle:");
   if (!key || !isSettingsKey(key) || !SETTING_CYCLES[key]) {
-    await deps.tg.answerCallbackQuery(cq.id, "Opción desconocida").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("unknownOption", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   await cycleSetting(deps, cq, chatId, threadId, messageId, key as keyof typeof SETTING_CYCLES, category ?? settingCategory(key as keyof ChatSettings));
@@ -559,7 +563,7 @@ async function handlePreset(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
   const current = deps.settings.get(chatId);
   const loc = current.locale === "en" ? "en" : "es";
   if (!CARD_PRESETS.includes(preset)) {
-    await deps.tg.answerCallbackQuery(cq.id, "Estilo desconocido").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("unknownStyle", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   const settings = deps.settings.applyPreset(chatId, preset);
@@ -582,7 +586,7 @@ async function handlePermThread(deps: BotDeps, cq: TelegramCallbackQuery, chatId
   const userId = cq.from?.id;
   const isAdmin = deps.permissions.isAdmin(routeKey, userId, globalAdmin);
   if (!isAdmin) {
-    await deps.tg.answerCallbackQuery(cq.id, "Solo admin").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("adminOnly", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   const value = m[1] === "on";
@@ -608,7 +612,7 @@ async function handlePermUI(deps: BotDeps, cq: TelegramCallbackQuery, chatId: nu
   const userId = cq.from?.id;
   const isAdmin = deps.permissions.isAdmin(routeKey, userId, globalAdmin);
   if (!isAdmin) {
-    await deps.tg.answerCallbackQuery(cq.id, "Solo admin").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("adminOnly", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   const action = data.slice("permui:".length);
@@ -716,7 +720,7 @@ async function handleDb(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number
   }
   const admin = isRouteAdmin(deps, chatId, threadId, cq.from?.id);
   if (action === "vacuum" && !admin) {
-    await deps.tg.answerCallbackQuery(cq.id, "Solo admin").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("adminOnly", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   if (action === "vacuum") {
@@ -965,7 +969,7 @@ async function handleBotCommand(deps: BotDeps, cq: TelegramCallbackQuery, chatId
   const name = data.slice("botcmd:".length).trim();
   if (!name) return;
   if (isChatAdminCommand(name) && !isRouteAdmin(deps, chatId, threadId, cq.from?.id)) {
-    await deps.tg.answerCallbackQuery(cq.id, "Solo admin").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await deps.tg.answerCallbackQuery(cq.id, t("adminOnly", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   if (isDangerousCommand(name)) {
@@ -1430,7 +1434,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
   // admins only, no matter which button dispatched them.
   const adminOnly = ["set:", "cycle:", "preset:", "del:", "delsessions:", "delconfirm:"];
   if (!admin && adminOnly.some((p) => cbData.startsWith(p))) {
-    await tg.answerCallbackQuery(cq.id, "Solo admin").catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    await tg.answerCallbackQuery(cq.id, t("adminOnly", chatLocale(deps, chatId))).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
   // A read-only route may browse, but never mutate. Admins keep control so they

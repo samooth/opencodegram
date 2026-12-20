@@ -153,6 +153,58 @@ function migrateTurnStatsColumns(db: Database): void {
 
 const databases = new Map<string, Database>();
 
+/**
+ * Deferred JSON mirrors. SQLite is the source of truth; the human-readable
+ * *.json files are a backup/legibility mirror. Writing them synchronously on
+ * every state change blocked the event loop on multi-megabyte files, so they
+ * are coalesced: a read of the same file flushes it first (read-your-writes)
+ * and shutdown flushes everything.
+ */
+const pendingMirrors = new Map<string, string>();
+let mirrorTimer: ReturnType<typeof setTimeout> | undefined;
+const MIRROR_DELAY_MS = 300;
+
+function flushMirror(file: string): void {
+  const text = pendingMirrors.get(file);
+  if (text === undefined) return;
+  pendingMirrors.delete(file);
+  try {
+    writeFileAtomic(file, text);
+  } catch (err) {
+    // A removed data directory (test fixtures, shutdown) is not an error.
+    if (existsSync(dirname(file))) logger.error("db", `JSON mirror failed for ${basename(file)}`, err);
+  }
+}
+
+/** Write every queued mirror now (shutdown, closeDatabase). */
+export function flushJsonMirrors(): void {
+  if (mirrorTimer) {
+    clearTimeout(mirrorTimer);
+    mirrorTimer = undefined;
+  }
+  for (const file of [...pendingMirrors.keys()]) flushMirror(file);
+}
+
+function scheduleMirror(file: string, text: string): void {
+  // The first write lands immediately: loaders check existsSync() before
+  // reading, so a deferred first mirror would hide the state from them.
+  if (!existsSync(file)) {
+    try {
+      writeFileAtomic(file, text);
+    } catch (err) {
+      logger.error("db", `JSON mirror failed for ${basename(file)}`, err);
+    }
+    return;
+  }
+  pendingMirrors.set(file, text);
+  if (mirrorTimer) return;
+  mirrorTimer = setTimeout(() => {
+    mirrorTimer = undefined;
+    for (const queued of [...pendingMirrors.keys()]) flushMirror(queued);
+  }, MIRROR_DELAY_MS);
+  mirrorTimer.unref?.();
+}
+
 /** Return the SQLite connection for the data directory that owns `file`. */
 function dbForFile(file: string): Database {
   const dir = dirname(file);
@@ -177,6 +229,8 @@ export function getDatabase(dataDir = join(process.cwd(), "data")): Database {
 /** Close the connection for a data directory (useful for tests/shutdown). */
 export function closeDatabase(dataDir: string): void {
   const dir = dirname(join(dataDir, ".db"));
+  // Never lose a queued mirror because the process is closing.
+  flushJsonMirrors();
   const db = databases.get(dir);
   if (db) {
     db.close();
@@ -194,6 +248,8 @@ function canonicalOf(value: unknown): string {
 export function jsonRead<T>(file: string, tag = "db"): T | undefined {
   const key = basename(file);
   const db = dbForFile(file);
+  // Read-your-writes: a queued mirror must not make this read see old content.
+  flushMirror(file);
   const row = db.query("SELECT value, canonical, updated_at FROM kv_state WHERE key = ?").get(key) as KvRow | null;
 
   let fromFile: T | undefined;
@@ -210,9 +266,10 @@ export function jsonRead<T>(file: string, tag = "db"): T | undefined {
     // The file wins on first import or on a genuine external edit. But a
     // STALE mirror (left behind when jsonWrite's file write failed, or an
     // old copy restored from backup) must NOT overwrite authoritative SQLite
-    // state: compare the file mtime against the last SQLite write.
+    // state: compare the file mtime against the last SQLite write. A genuine
+    // external edit always has a NEWER mtime, so only strictly-newer wins.
     const fileMtime = existsSync(file) ? statSync(file).mtimeMs : 0;
-    if (row && fileMtime < row.updated_at - 1000) {
+    if (row && fileMtime <= row.updated_at) {
       // SQLite is newer: the mirror is stale, keep the authoritative value.
       return JSON.parse(row.value) as T;
     }
@@ -243,12 +300,9 @@ export function jsonWrite(file: string, value: unknown, pretty = true): void {
     Date.now(),
   );
   // The mirror is a convenience/backup. A read-only filesystem must never
-  // prevent SQLite from persisting the authoritative state.
-  try {
-    writeFileAtomic(file, text);
-  } catch (err) {
-    logger.error("db", `JSON mirror failed for ${key}`, err);
-  }
+  // prevent SQLite from persisting the authoritative state; the write is
+  // coalesced instead of blocking the caller.
+  scheduleMirror(file, text);
 }
 
 /**

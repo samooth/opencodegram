@@ -98,6 +98,18 @@ const activityReadPaths = new Map<string, string>();
  */
 const cardCleanHtml = new Map<string, string>();
 const cardKey = (chatId: number, messageId: number): string => `${chatId}:${messageId}`;
+/** Cards kept for cleanup: old refloated cards are history and never cleaned. */
+const CARD_CLEAN_MAX = 200;
+function rememberCardCleanHtml(chatId: number, messageId: number, html: string): void {
+  const key = cardKey(chatId, messageId);
+  cardCleanHtml.delete(key); // refresh LRU order before reinserting
+  cardCleanHtml.set(key, html);
+  while (cardCleanHtml.size > CARD_CLEAN_MAX) {
+    const oldest = cardCleanHtml.keys().next().value;
+    if (oldest === undefined) break;
+    cardCleanHtml.delete(oldest);
+  }
+}
 
 export function rememberActivityReadPath(key: string, path: string): void {
   activityReadPaths.set(key, path);
@@ -768,7 +780,7 @@ ${body}
       } else if (editResult !== undefined) {
         s.transcriptPage = rendered.page;
         s.statusMessageId = s.transcriptMessageId;
-        cardCleanHtml.set(cardKey(chatId, s.transcriptMessageId), cleanHtml);
+        rememberCardCleanHtml(chatId, s.transcriptMessageId, cleanHtml);
         store.rememberMessageSession(chatId, s.transcriptMessageId, s.sessionId);
         return;
       } else {
@@ -785,7 +797,7 @@ ${body}
     if (sent?.message_id) {
       s.transcriptMessageId = sent.message_id;
       s.statusMessageId = sent.message_id;
-      cardCleanHtml.set(cardKey(chatId, sent.message_id), cleanHtml);
+      rememberCardCleanHtml(chatId, sent.message_id, cleanHtml);
       s.transcriptPage = rendered.page;
       store.rememberMessageSession(chatId, sent.message_id, s.sessionId);
     }

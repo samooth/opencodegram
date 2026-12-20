@@ -15,7 +15,7 @@ import { SettingsStore } from "./settings.js";
 import { MetricsStore } from "./metrics.js";
 import { createOpsServer } from "./ops.js";
 import { PermissionStore } from "./permissions.js";
-import { closeDatabase, importAllJson } from "./db.js";
+import { closeDatabase, flushJsonMirrors, importAllJson } from "./db.js";
 import { createPanels } from "./panels.js";
 import { createFileBrowser } from "./filebrowser.js";
 import { createSessionManager } from "./sessions.js";
@@ -201,8 +201,11 @@ async function main() {
     await Promise.race([restoreAll, globalTimeout]);
   })().catch(() => {});
   // Downloaded media lives in /tmp and must not depend on session archiving:
-  // clean it unconditionally so attachments do not pile up forever.
+  // clean it unconditionally so attachments do not pile up forever. A long
+  // running daemon never restarts, so repeat the sweep daily (unref: never
+  // keeps the process alive on its own).
   sessions.cleanupStaleAttachments(1).catch(() => {});
+  setInterval(() => { sessions.cleanupStaleAttachments(1).catch(() => {}); }, 24 * 60 * 60 * 1000).unref?.();
   if (config.AUTO_CLEANUP_DAYS > 0) {
     sessions.cleanupStaleSessions(config.AUTO_CLEANUP_DAYS).catch(() => {});
   }
@@ -308,7 +311,7 @@ async function main() {
     // The transcript save is debounced (2 s); without an explicit flush the
     // last turn (including the final answer) is lost on shutdown.
     shutdownPromise = Promise.allSettled([store.flushTranscripts(), drainPolledUpdates()])
-      .then(() => { closeDatabase(store.dataDir); })
+      .then(() => { flushJsonMirrors(); closeDatabase(store.dataDir); })
       .catch((err) => console.warn("[shutdown] drain failed", err?.message ?? err));
     return shutdownPromise;
   };
