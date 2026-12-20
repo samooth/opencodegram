@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { noteTelegramFailure, noteTelegramSuccess } from "./ratethrottle.js";
+import { noteTelegramFailure, noteTelegramSuccess, throttleGap } from "./ratethrottle.js";
 import { dtrace, debugTraceEnabled } from "./debuglog.js";
-import { PLAIN_MESSAGE_LIMIT } from "./constants.js";
+import { CHAT_GATE_GAP_MS, PLAIN_MESSAGE_LIMIT } from "./constants.js";
 import { htmlToPlainText } from "./util.js";
 
 const API = "https://api.telegram.org";
@@ -111,8 +111,29 @@ function stripDraftOnlyRichBlocks(html: string): string {
 }
 
 export class TelegramClient {
-  constructor(private readonly token: string) {}
+  constructor(private readonly token: string, private readonly chatGapMs: number = CHAT_GATE_GAP_MS) {}
   private editBackoff = new Map<number, number>();
+  /**
+   * Per-chat outbound gate: every chat-scoped call (send, edit, action…) takes
+   * a slot spaced by at least `chatGapMs` (scaled by the adaptive penalty after
+   * 429s). Several sessions writing to the same group can no longer burst past
+   * Telegram's per-chat limit; different chats keep running in parallel.
+   */
+  private lastChatCallAt = new Map<number, number>();
+  private chatGate = new Map<number, Promise<void>>();
+
+  private acquireChatSlot(chatId: number): Promise<void> {
+    const previous = this.chatGate.get(chatId) ?? Promise.resolve();
+    const slot = previous.then(async () => {
+      const last = this.lastChatCallAt.get(chatId) ?? 0;
+      const wait = Math.max(0, last + throttleGap(chatId, this.chatGapMs) - Date.now());
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      this.lastChatCallAt.set(chatId, Date.now());
+    });
+    this.chatGate.set(chatId, slot.catch(() => undefined));
+    return slot;
+  }
+
   /**
    * Hook invoked when a request to a chat fails persistently (e.g. "chat not
    * found"). Wired by the host to clean dead chat bindings.
@@ -145,6 +166,8 @@ export class TelegramClient {
     if (rawHtml.startsWith("<p><i>#L")) dtrace("tg", "localId", { traceId, localId: rawHtml.slice(9, rawHtml.indexOf("</p>")) });
     const isEdit = method.toLowerCase().includes("edit");
     const chatId = Number((body as { chat_id?: unknown } | undefined)?.chat_id);
+    // One shared slot per chat: no burst from concurrent sessions.
+    if (Number.isFinite(chatId) && chatId !== 0) await this.acquireChatSlot(chatId);
     // Timeout: long-poll (getUpdates) gets body.timeout + 10s; others 30s.
     const bodyTimeout = Number((body as { timeout?: unknown } | undefined)?.timeout);
     // Interactive calls (toasts, card edits, /ls answers) must fail fast: a
@@ -236,6 +259,7 @@ export class TelegramClient {
   /** Multipart upload endpoint (documents/photos), with the same retry policy. */
   private async callForm<T>(method: string, form: FormData, attempt = 0): Promise<T> {
     const chatId = Number(form.get("chat_id"));
+    if (Number.isFinite(chatId) && chatId !== 0) await this.acquireChatSlot(chatId);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30_000);
     let res: Response;

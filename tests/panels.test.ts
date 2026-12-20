@@ -239,9 +239,23 @@ describe("model panel placeholder", () => {
     tg.editBackoffUntil = () => backoffUntil;
     await panels.showModels(123, 0, 999);
     expect(edits).toBe(1);
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 800));
     expect(edits).toBe(2);
     // The retry carries the same content, not an empty edit.
     expect(sent.at(-1)?.[2]).toBe(sent[0][2]);
+  });
+
+  test("coalesces rapid edits of the same panel message into the latest payload", async () => {
+    const { panels, sent, tg, oc } = makeDeps();
+    oc.client.model.list = async () => ({ data: [{ id: "m1", providerID: "alpha", name: "M1" }] });
+    tg.editRichMessage = async (...args: any[]) => { sent.push(args); return { message_id: 1 }; };
+    await Promise.all([
+      panels.showModels(123, 0, 999),
+      panels.showModels(123, 0, 999, undefined, "alpha"),
+    ]);
+    const edits = sent.filter((a) => a[1] === 999);
+    expect(edits.length).toBe(1);
+    expect(String(edits[0][2])).toContain("Modelos de alpha");
+    expect(String(edits[0][2])).not.toContain("Proveedores");
   });
 });

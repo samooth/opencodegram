@@ -20,6 +20,8 @@ export const STATUS_BACKGROUND_GAP_MS = 20000;
  * silently: Telegram expires the query and the button spins otherwise.
  */
 export const CALLBACK_ACK_WATCHDOG_MS = 1500;
+/** Minimum spacing between chat-scoped Telegram calls, shared by all sessions. */
+export const CHAT_GATE_GAP_MS = 500;
 export const POLL_BACKOFF_MS = 3000;
 export const SESSION_LIST_CACHE_TTL_MS = 10_000;
 export const COMMAND_LIST_CACHE_TTL_MS = 60_000;

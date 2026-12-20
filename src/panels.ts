@@ -100,21 +100,60 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     pendingEditRetries.set(key, timer);
   }
 
-  async function sendOrEditRich(chatId: number, messageId: number | undefined, html: string, opts: Record<string, unknown> = {}, rememberSessionId?: string): Promise<number | undefined> {
-    if (messageId) {
-      try {
-        await tg.editRichMessage(chatId, messageId, html, opts);
-        if (tg.editBackoffUntil?.(chatId) > Date.now()) {
-          // The edit was suppressed or rate-limited: replay it after the backoff.
-          scheduleEditRetry(chatId, messageId, html, opts, rememberSessionId);
-          return messageId;
-        }
-        if (rememberSessionId) rememberMessageSession?.(chatId, messageId, rememberSessionId);
+  async function performEdit(chatId: number, messageId: number, html: string, opts: Record<string, unknown>, rememberSessionId?: string): Promise<number | undefined> {
+    try {
+      await tg.editRichMessage(chatId, messageId, html, opts);
+      if (tg.editBackoffUntil?.(chatId) > Date.now()) {
+        // The edit was suppressed or rate-limited: replay it after the backoff.
+        scheduleEditRetry(chatId, messageId, html, opts, rememberSessionId);
         return messageId;
-      } catch (err) {
-        console.error("[edit]", err);
       }
+      if (rememberSessionId) rememberMessageSession?.(chatId, messageId, rememberSessionId);
+      return messageId;
+    } catch (err) {
+      console.error("[edit]", err);
     }
+    const sent = await tg.sendRichMessage(chatId, html, opts).catch((err) => { console.error("[send]", err); return undefined; });
+    if (sent?.message_id && rememberSessionId) rememberMessageSession?.(chatId, sent.message_id, rememberSessionId);
+    return sent?.message_id;
+  }
+
+  /**
+   * Coalesce edits of the same message: a burst of updates (page changes,
+   * placeholder → content) sends only the latest payload after a short window.
+   * Every caller awaiting the edit is resolved with the result of that send.
+   */
+  const EDIT_COALESCE_MS = 150;
+  type QueuedEdit = { timer: ReturnType<typeof setTimeout>; html: string; opts: Record<string, unknown>; remember?: string; waiters: Array<(id: number | undefined) => void> };
+  const queuedEdits = new Map<string, QueuedEdit>();
+
+  function queueEdit(chatId: number, messageId: number, html: string, opts: Record<string, unknown>, rememberSessionId?: string): Promise<number | undefined> {
+    const key = `${chatId}:${messageId}`;
+    return new Promise((resolve) => {
+      const queued = queuedEdits.get(key);
+      if (queued) {
+        // Supersede the pending payload; the timer sends only the latest one.
+        queued.html = html;
+        queued.opts = opts;
+        queued.remember = rememberSessionId ?? queued.remember;
+        queued.waiters.push(resolve);
+        return;
+      }
+      const timer = setTimeout(() => {
+        const current = queuedEdits.get(key);
+        queuedEdits.delete(key);
+        if (!current) return;
+        void performEdit(chatId, messageId, current.html, current.opts, current.remember).then((id) => {
+          for (const waiter of current.waiters) waiter(id);
+        });
+      }, EDIT_COALESCE_MS);
+      timer.unref?.();
+      queuedEdits.set(key, { timer, html, opts, remember: rememberSessionId, waiters: [resolve] });
+    });
+  }
+
+  async function sendOrEditRich(chatId: number, messageId: number | undefined, html: string, opts: Record<string, unknown> = {}, rememberSessionId?: string): Promise<number | undefined> {
+    if (messageId) return queueEdit(chatId, messageId, html, opts, rememberSessionId);
     const sent = await tg.sendRichMessage(chatId, html, opts).catch((err) => { console.error("[send]", err); return undefined; });
     if (sent?.message_id && rememberSessionId) rememberMessageSession?.(chatId, sent.message_id, rememberSessionId);
     return sent?.message_id;
