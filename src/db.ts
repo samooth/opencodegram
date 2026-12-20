@@ -267,9 +267,10 @@ export function jsonRead<T>(file: string, tag = "db"): T | undefined {
     // STALE mirror (left behind when jsonWrite's file write failed, or an
     // old copy restored from backup) must NOT overwrite authoritative SQLite
     // state: compare the file mtime against the last SQLite write. A genuine
-    // external edit always has a NEWER mtime, so only strictly-newer wins.
+    // external edit always has a NEWER (or equal, same-millisecond) mtime, so
+    // only a strictly older mirror is stale.
     const fileMtime = existsSync(file) ? statSync(file).mtimeMs : 0;
-    if (row && fileMtime <= row.updated_at) {
+    if (row && fileMtime < row.updated_at) {
       // SQLite is newer: the mirror is stale, keep the authoritative value.
       return JSON.parse(row.value) as T;
     }

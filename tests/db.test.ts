@@ -59,6 +59,17 @@ describe("SQLite central store", () => {
     expect(row.canonical).toBe('{"v":2}');
   });
 
+  test("an external edit with the same mtime as the last write still wins", () => {
+    const file = join(dataDir, "delivery.json");
+    jsonWrite(file, { v: 1 });
+    const db = getDatabase(dataDir);
+    const row = db.query("SELECT updated_at FROM kv_state WHERE key = ?").get("delivery.json") as { updated_at: number };
+    writeFileSync(file, JSON.stringify({ v: 2 }));
+    // Same millisecond as the SQLite write: equality must not discard the edit.
+    utimesSync(file, new Date(row.updated_at), new Date(row.updated_at));
+    expect(jsonRead<{ v: number }>(file)).toEqual({ v: 2 });
+  });
+
   test("coalesces mirror writes and flushes them on read", () => {
     const file = join(dataDir, "active.json");
     jsonWrite(file, { a: 1 });
