@@ -89,7 +89,7 @@ temporales pequeños y límpialos al terminar.
 - `SESSION_TRACE_ENABLED` (default `false`; opt-in prompt-flow breadcrumbs in
   `data/sessions.log`, see the breadcrumb protocol below).
 
-OpenCode 2.6.3 runs locally. The daemon reads `.env` automatically under Bun.
+OpenCode 2.6.6 runs locally. The daemon reads `.env` automatically under Bun.
 The bot's own package version lives in `package.json` (`0.8.8`), tagged as
 `v0.8.8`; OpenCode's version is independent of it.
 
