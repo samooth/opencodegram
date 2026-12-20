@@ -1,9 +1,9 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { fitCallbackValue, resolveCallbackValue } from "./callback-data.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
-import { t, type Locale } from "./i18n.js";
+import { t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
-import { isRouteAdmin } from "./commands/shared.js";
+import { chatLocale, isRouteAdmin } from "./commands/shared.js";
 import type { InlineKeyboard } from "./apitypes.js";
 import type { ChatSession } from "./types.js";
 import type { BotDeps } from "./context.js";
@@ -41,10 +41,6 @@ import { clearRetryNotice } from "./events.js";
 import { join } from "node:path";
 import { handleTranscriptPage, handleCardView, handleHistory, handleHistoryFormatPicker, handlePagePicker, handlePickerJump } from "./callbacks/history.js";
 import { schedulePermissionReasonTimeout } from "./permission-reason.js";
-
-/** Locale configured for a chat, for toasts outside the settings panel. */
-const chatLocale = (deps: BotDeps, chatId: number): Locale =>
-  deps.settings.get(chatId).locale === "en" ? "en" : "es";
 
 type CallbackHandler = (
   deps: BotDeps,

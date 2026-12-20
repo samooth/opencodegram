@@ -451,8 +451,10 @@ export function preparePromptTurn(
   noteTelegramPrompt(s.sessionId, text);
 }
 
-/** Bound a per-session map: drop the oldest entries once it grows past `max`. */
-function capSessions<K, V>(map: Map<K, V>, max = 500): void {
+/** LRU-bounded per-session map: refresh the key, then drop the oldest. */
+function setSession<K, V>(map: Map<K, V>, key: K, value: V, max = 500): void {
+  map.delete(key); // Map.set on an existing key keeps its old position
+  map.set(key, value);
   while (map.size > max) {
     const oldest = map.keys().next().value;
     if (oldest === undefined) break;
@@ -464,16 +466,14 @@ export function noteTelegramPrompt(sessionId: string, text: string): void {
   const list = telegramPrompts.get(sessionId) ?? [];
   list.push({ text: text.trim(), at: Date.now() });
   if (list.length > 20) list.shift();
-  telegramPrompts.set(sessionId, list);
-  capSessions(telegramPrompts);
+  setSession(telegramPrompts, sessionId, list);
 }
 /** Record any real user prompt (Telegram or TUI) with its arrival time. */
 export function noteUserPrompt(sessionId: string, text: string): void {
   const list = tuiPrompts.get(sessionId) ?? [];
   list.push({ text: text.trim(), at: Date.now() });
   if (list.length > 20) list.shift();
-  tuiPrompts.set(sessionId, list);
-  capSessions(tuiPrompts);
+  setSession(tuiPrompts, sessionId, list);
 }
 /** Timestamp of the most recent user prompt already answered; prevents
  * re-publishing an earlier assistant answer when a new prompt arrives. */
@@ -488,8 +488,7 @@ export function hasPendingUserPrompt(sessionId: string): boolean {
 function markPromptAnswered(sessionId: string): void {
   const list = [...(telegramPrompts.get(sessionId) ?? []), ...(tuiPrompts.get(sessionId) ?? [])];
   const newest = list.reduce((m, p) => Math.max(m, p.at), 0);
-  if (newest) answeredPromptAt.set(sessionId, newest);
-  capSessions(answeredPromptAt);
+  if (newest) setSession(answeredPromptAt, sessionId, newest);
 }
 function isTelegramPromptEcho(sessionId: string, text: string): boolean {
   const list = telegramPrompts.get(sessionId) ?? [];
@@ -1501,8 +1500,7 @@ const handleMcpEvent: EventHandler = async (event, deps) => {
     const list = events.get(sessionId) ?? [];
     list.push({ at: Date.now(), server, text });
     while (list.length > 5) list.shift();
-    events.set(sessionId, list);
-    capSessions(events);
+    setSession(events, sessionId, list);
   }
   const chatId = store.resolveChatId(sessionId);
   const s = store.findSessionById(sessionId);

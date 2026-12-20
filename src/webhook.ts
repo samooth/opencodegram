@@ -101,7 +101,9 @@ export function createWebhookServer(deps: BotDeps): WebhookServer {
   });
 
   server.listen(port, host, () => {
-    console.log(`[webhook] listening on http://${host}:${port}${path}`);
+    const address = server.address();
+    const bound = address && typeof address === "object" ? address.port : port;
+    console.log(`[webhook] listening on http://${host}:${bound}${path}`);
   });
 
   return {

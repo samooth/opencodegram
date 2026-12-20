@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { dispatchPolledUpdate, drainPolledUpdates, processUpdate, requestStopPolling, startPolling } from "../src/updates.js";
+import { flushJsonMirrors } from "../src/db.js";
 import { SessionStore } from "../src/store.js";
 
 const TEST_ROOT = "/tmp/opencode";
@@ -120,8 +121,14 @@ describe("polling offset persistence", () => {
     // The loop waits 3 s before the first getUpdates (stale-connection guard).
     for (let i = 0; i < 300 && polls === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(polls).toBeGreaterThan(0);
-    // The fast chat settles first and persists offset 3.
-    for (let i = 0; i < 200 && savedOffset() !== 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    // The fast chat settles first and persists offset 3. The JSON mirror is
+    // written with a short delay, so force it to disk while waiting (under
+    // load the timer alone could exceed a tight wait and flake).
+    for (let i = 0; i < 500; i++) {
+      flushJsonMirrors();
+      if (savedOffset() === 3) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     expect(savedOffset()).toBe(3);
     // The older update (offset 2) settles afterwards: it must not regress.
     releaseSlow();
