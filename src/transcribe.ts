@@ -1,6 +1,7 @@
 import { access, constants, readFile, rm } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { basename, delimiter, dirname, extname, join, resolve } from "node:path";
 import type { Config } from "./config.js";
@@ -88,6 +89,49 @@ export function buildArgs(config: TranscriptionConfig, command: string, inputPat
 type Invocation = { command: string; args: string[]; env?: NodeJS.ProcessEnv };
 
 const invocationCache = new Map<string, Promise<Invocation>>();
+
+/**
+ * In-memory LRU of transcripts. Telegram re-downloads the same voice note under
+ * a new file name, so the path cannot be the key: hash the audio bytes instead.
+ * The transcriber identity is part of the key so switching model/args never
+ * serves an old transcript.
+ */
+const transcriptCache = new Map<string, string>();
+const TRANSCRIPT_CACHE_MAX = 100;
+
+function transcriptIdentity(config: Config, tc: TranscriptionConfig): string {
+  if (config.WHISPER_DAEMON_URL) return `daemon:${config.WHISPER_DAEMON_URL.replace(/\/$/, "")}`;
+  return `${tc.transcriber ?? ""}:${JSON.stringify(tc.args ?? [])}`;
+}
+
+async function transcriptCacheKey(filePath: string, config: Config, tc: TranscriptionConfig): Promise<string> {
+  const content = await readFile(filePath);
+  const hash = createHash("sha256").update(content).digest("hex");
+  return `${hash}:${tc.language ?? "auto"}:${transcriptIdentity(config, tc)}`;
+}
+
+function cacheGetTranscript(key: string): string | undefined {
+  const hit = transcriptCache.get(key);
+  if (hit === undefined) return undefined;
+  transcriptCache.delete(key);
+  transcriptCache.set(key, hit); // refresh LRU order
+  return hit;
+}
+
+function cacheSetTranscript(key: string, text: string): void {
+  transcriptCache.delete(key);
+  transcriptCache.set(key, text);
+  while (transcriptCache.size > TRANSCRIPT_CACHE_MAX) {
+    const oldest = transcriptCache.keys().next().value;
+    if (oldest === undefined) break;
+    transcriptCache.delete(oldest);
+  }
+}
+
+/** Test hook: drop every cached transcript. */
+export function clearTranscriptCache(): void {
+  transcriptCache.clear();
+}
 
 function isPythonScript(command: string): boolean {
   if (extname(command).toLowerCase() === ".py") return true;
@@ -251,6 +295,9 @@ export async function transcribeFile(filePath: string, config: Config): Promise<
   }
 
   const absoluteInput = resolve(filePath);
+  const cacheKey = await transcriptCacheKey(absoluteInput, config, transcriptionConfig);
+  const cached = cacheGetTranscript(cacheKey);
+  if (cached !== undefined) return cached;
 
   // Prefer the persistent daemon when configured (low latency).
   const daemonUrl = config.WHISPER_DAEMON_URL;
@@ -265,6 +312,7 @@ export async function transcribeFile(filePath: string, config: Config): Promise<
       if (!response.ok) throw new Error(`daemon returned ${response.status}`);
       const text = (await response.text()).trim();
       if (!text) throw new Error("daemon produced no text");
+      cacheSetTranscript(cacheKey, text);
       return text;
     } catch (err) {
       console.warn("[transcribe] daemon failed, falling back to CLI", err instanceof Error ? err.message : String(err));
@@ -300,6 +348,7 @@ export async function transcribeFile(filePath: string, config: Config): Promise<
     }
     transcript = transcript.trim();
     if (!transcript) throw new Error("Transcription produced no text");
+    cacheSetTranscript(cacheKey, transcript);
     return transcript;
   } finally {
     if (convertedPath) await rm(convertedPath, { force: true }).catch(() => {});
@@ -318,12 +367,18 @@ export async function transcribeFileStreaming(
 ): Promise<string> {
   const daemonUrl = config.WHISPER_DAEMON_URL;
   const absoluteInput = resolve(filePath);
+  const transcriptionConfig = loadTranscriptionConfig(config);
+  const cacheKey = await transcriptCacheKey(absoluteInput, config, transcriptionConfig);
+  const cached = cacheGetTranscript(cacheKey);
+  if (cached !== undefined) {
+    await onPartial(cached);
+    return cached;
+  }
   if (!daemonUrl) {
     const text = await transcribeFile(filePath, config);
     await onPartial(text);
     return text;
   }
-  const transcriptionConfig = loadTranscriptionConfig(config);
   try {
     const response = await fetch(`${daemonUrl.replace(/\/$/, "")}/transcribe/stream`, {
       method: "POST",
@@ -351,6 +406,7 @@ export async function transcribeFileStreaming(
         }
       }
     }
+    if (last) cacheSetTranscript(cacheKey, last);
     return last;
   } catch (err) {
     console.warn("[transcribe] stream failed, falling back", err instanceof Error ? err.message : String(err));
