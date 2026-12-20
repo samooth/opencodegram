@@ -47,7 +47,7 @@ function makeDeps(sessions: any[] = []) {
     getSessionStatus: (sid: string) => store.getSessionStatus(sid),
     metrics: { inc: () => {}, recordError: () => {} } as any,
   });
-  return { panels, store, sent };
+  return { panels, store, sent, tg, oc };
 }
 
 describe("panels", () => {
@@ -212,5 +212,36 @@ describe("new session from a folder", () => {
     const buttons = sent[0][3].reply_markup.inline_keyboard.flat();
     const nueva = buttons.find((b: any) => b.text === "➕ Nueva");
     expect(nueva?.callback_data.startsWith("sessions:new:")).toBe(true);
+  });
+});
+
+describe("model panel placeholder", () => {
+  test("resolves the placeholder with an error when the model list fails", async () => {
+    const { panels, sent, oc } = makeDeps();
+    oc.client.model.list = async () => { throw new Error("boom"); };
+    await panels.showModels(123, 0, 999);
+    const edit = sent.find((a) => a[1] === 999);
+    expect(edit).toBeDefined();
+    expect(String(edit![2])).toContain("❌");
+    expect(String(edit![2])).toContain("boom");
+  });
+
+  test("retries the placeholder edit after a 429 backoff instead of dropping it", async () => {
+    const { panels, sent, tg } = makeDeps();
+    let backoffUntil = 0;
+    let edits = 0;
+    tg.editRichMessage = async (...args: any[]) => {
+      edits++;
+      sent.push(args);
+      if (edits === 1) backoffUntil = Date.now() + 20; // Telegram said retry_after
+      return { message_id: 1 };
+    };
+    tg.editBackoffUntil = () => backoffUntil;
+    await panels.showModels(123, 0, 999);
+    expect(edits).toBe(1);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(edits).toBe(2);
+    // The retry carries the same content, not an empty edit.
+    expect(sent.at(-1)?.[2]).toBe(sent[0][2]);
   });
 });

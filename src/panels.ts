@@ -78,10 +78,37 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
   const userScope = (chatId: number, threadId: number | undefined, userId?: number) =>
     `${routeKey(chatId, threadId)}#${userId ?? 0}`;
 
+  /**
+   * When Telegram rate-limits an edit, the TelegramClient records a backoff and
+   * resolves quietly, so the caller would otherwise drop the content (e.g. a
+   * placeholder stuck on "Cargando…"). Keep the latest payload per message and
+   * replay it once the backoff expires.
+   */
+  const pendingEditRetries = new Map<string, ReturnType<typeof setTimeout>>();
+  function scheduleEditRetry(chatId: number, messageId: number, html: string, opts: Record<string, unknown>, rememberSessionId?: string): void {
+    const key = `${chatId}:${messageId}`;
+    const previous = pendingEditRetries.get(key);
+    if (previous) clearTimeout(previous);
+    const wait = Math.max(0, tg.editBackoffUntil?.(chatId) - Date.now()) + 250;
+    const timer = setTimeout(() => {
+      pendingEditRetries.delete(key);
+      void tg.editRichMessage(chatId, messageId, html, opts)
+        .then(() => { if (rememberSessionId) rememberMessageSession?.(chatId, messageId, rememberSessionId); })
+        .catch(() => undefined);
+    }, wait);
+    timer.unref?.();
+    pendingEditRetries.set(key, timer);
+  }
+
   async function sendOrEditRich(chatId: number, messageId: number | undefined, html: string, opts: Record<string, unknown> = {}, rememberSessionId?: string): Promise<number | undefined> {
     if (messageId) {
       try {
         await tg.editRichMessage(chatId, messageId, html, opts);
+        if (tg.editBackoffUntil?.(chatId) > Date.now()) {
+          // The edit was suppressed or rate-limited: replay it after the backoff.
+          scheduleEditRetry(chatId, messageId, html, opts, rememberSessionId);
+          return messageId;
+        }
         if (rememberSessionId) rememberMessageSession?.(chatId, messageId, rememberSessionId);
         return messageId;
       } catch (err) {
@@ -348,9 +375,15 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     if (cached && now - cached.time < MODEL_CACHE_TTL_MS) {
       raw = cached.data;
     } else {
-      const res = await oc.client.model.list(directory ? ({ location: { directory } } as unknown as Parameters<typeof oc.client.model.list>[0]) : undefined);
-      raw = ((res as { data?: unknown })?.data ?? (Array.isArray(res) ? res : [])) as ModelRow[];
-      modelCache.set(cacheKey, { time: now, data: raw });
+      try {
+        const res = await oc.client.model.list(directory ? ({ location: { directory } } as unknown as Parameters<typeof oc.client.model.list>[0]) : undefined);
+        raw = ((res as { data?: unknown })?.data ?? (Array.isArray(res) ? res : [])) as ModelRow[];
+        modelCache.set(cacheKey, { time: now, data: raw });
+      } catch (err) {
+        // Never leave the "Cargando modelos…" placeholder behind: resolve it.
+        await sendOrEditRich(chatId, messageId, `❌ ${esc(err instanceof Error ? err.message : String(err))}`, threadOpts(threadId));
+        return;
+      }
     }
     const list = [...raw].sort((a: ModelRow, b: ModelRow) => {
       const aFree = /free/i.test(a.id ?? "") || /free/i.test(a.name ?? "");
