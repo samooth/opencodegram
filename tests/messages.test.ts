@@ -287,6 +287,21 @@ describe("group media gating", () => {
     expect(sends.some((h) => /ogg|Analiza este archivo|Analyze this file/i.test(h))).toBe(false);
   });
 
+  test("records transcription latency metrics even when transcription fails", async () => {
+    const s = { ...makeSession(), directory: root } as ChatSession;
+    const { deps } = makeHarness({ session: s });
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.store.rememberActiveRoute(GROUP, undefined, s.sessionId);
+    deps.settings.get = () => ({ voiceTranscription: true, autoArtifacts: false });
+    deps.config.VOICE_TRANSCRIBER = "/no/such/whisper-cli";
+    const recorded: Array<{ name: string; amount: number }> = [];
+    deps.metrics = { inc: (name: string, amount = 1) => recorded.push({ name, amount }), recordError: () => {} };
+    const voice = { voice: { file_id: "v1", file_unique_id: "vu1", duration: 1 } };
+    await withFetch(() => handleMessage(deps, msg({ voice, reply_to_message: { message_id: 5, from: { id: 999 } } })));
+    expect(recorded.some((m) => m.name === "transcribe_ms")).toBe(true);
+    expect(recorded.some((m) => m.name === "transcribe_errors")).toBe(true);
+  });
+
   test("processes a voice note replying to the bot without a mention", async () => {
     const s = { ...makeSession(), directory: root } as ChatSession;
     const { deps, prompts } = makeHarness({ session: s });

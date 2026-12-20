@@ -295,6 +295,7 @@ async function main() {
     publishCard: status.publishCard,
     sessionTrace,
     mcpEvents,
+    metrics,
   });
 
   // Register signal handlers BEFORE starting either loop: in polling mode the

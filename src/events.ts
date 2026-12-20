@@ -25,6 +25,7 @@ import { recordTurnStatFromSession } from "./stats.js";
 import { cleanShellOutput } from "./status-render.js";
 import { parseModelRef } from "./util.js";
 import { dtrace } from "./debuglog.js";
+import { t } from "./i18n.js";
 
 export type EventsDeps = {
   /** Telegram client used to send/edit messages. */
@@ -59,6 +60,8 @@ export type EventsDeps = {
   publishCard?: (chatId: number, s: ChatSession) => Promise<void>;
   /** Structured per-session trace (logging/metrics). */
   sessionTrace?: (event: string, fields: Record<string, unknown>) => void;
+  /** Counters for reconnects/outages of the OpenCode event stream. */
+  metrics?: { inc: (name: string, amount?: number) => void };
   /** Recent MCP events per session (experimental, 2.3.0). */
   mcpEvents?: Map<string, Array<{ at: number; server: string; text: string }>>;
 };
@@ -1861,19 +1864,46 @@ export function createEventDispatcher(deps: EventsDeps): (event: { type: string;
   };
 }
 
-export function startEventLoop(deps: EventsDeps): void {
+export function startEventLoop(deps: EventsDeps, opts: { retryBaseMs?: number; signal?: AbortSignal } = {}): void {
   // Per-session ordering without cross-session head-of-line blocking.
   const dispatch = createEventDispatcher(deps);
+  const retryBaseMs = opts.retryBaseMs ?? 3000;
   (async () => {
-    while (true) {
+    let failures = 0;
+    let notified = false;
+    const notifyAdmin = async (key: string): Promise<void> => {
+      const admin = deps.config?.ADMIN_TELEGRAM_USER_ID;
+      if (!admin) return;
+      const loc = deps.settings.get(admin)?.locale === "en" ? "en" : "es";
+      await deps.tg.sendRichMessage(admin, t(key, loc)).catch(() => undefined);
+    };
+    while (!opts.signal?.aborted) {
       try {
         for await (const event of deps.oc.events()) {
+          if (failures > 0) {
+            const wasNotified = notified;
+            failures = 0;
+            notified = false;
+            deps.metrics?.inc("opencode_stream_reconnects");
+            if (wasNotified) await notifyAdmin("opencodeRecovered");
+          }
           dispatch(event);
         }
+        failures++;
       } catch (err) {
+        failures++;
         console.error("[events] stream ended", err);
       }
-      await new Promise((r) => setTimeout(r, 3000));
+      deps.metrics?.inc("opencode_stream_disconnects");
+      // One notice per outage, after a couple of failed reconnects (a quick
+      // daemon restart must not spam the admin).
+      if (!notified && failures >= 3) {
+        notified = true;
+        await notifyAdmin("opencodeDown");
+      }
+      // Exponential backoff with a 30 s cap; reset when an event arrives.
+      const delay = Math.min(30_000, retryBaseMs * 2 ** Math.min(failures - 1, 4));
+      await new Promise((r) => setTimeout(r, delay));
     }
   })();
 }

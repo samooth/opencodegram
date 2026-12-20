@@ -37,10 +37,11 @@ export async function downloadAttachments(
   tg: TelegramClient,
   chatId: number,
   msg: TelegramMessage,
-  opts?: { threadId?: number; settings?: SettingsStore; send?: SendFn },
+  opts?: { threadId?: number; settings?: SettingsStore; send?: SendFn; metrics?: { inc: (name: string, amount?: number) => void } },
 ): Promise<DownloadedAttachments> {
   const threadId = opts?.threadId;
   const settings = opts?.settings;
+  const metrics = opts?.metrics;
   const send: SendFn =
     opts?.send ??
     ((html: string, o: Record<string, unknown> = {}) =>
@@ -130,6 +131,7 @@ export async function downloadAttachments(
   const voiceTranscriptionEnabled = settings ? settings.get(chatId).voiceTranscription : true;
   if (voiceAttachments.length && isTranscriptionEnabled(config) && voiceTranscriptionEnabled) {
     const progressMsg = await send("🎤 Transcribiendo nota de voz…") as { message_id?: number } | undefined;
+    const transcribeStartedAt = Date.now();
     try {
       const transcripts: string[] = [];
       for (const attachment of voiceAttachments) {
@@ -144,6 +146,8 @@ export async function downloadAttachments(
       }
       if (transcripts.length) {
         voiceTranscript = transcripts.join("\n\n");
+        metrics?.inc("transcribe_ms", Date.now() - transcribeStartedAt);
+        metrics?.inc("transcriptions");
         if (progressMsg?.message_id) {
           await tg.editRichMessage(chatId, progressMsg.message_id, `📝 Transcripción:\n${clampText(voiceTranscript, 3500)}`, { parse_mode: "HTML" }).catch(logger.ignore("messages", "voice transcript edit"));
         } else {
@@ -157,6 +161,8 @@ export async function downloadAttachments(
         }
       }
     } catch (err) {
+      metrics?.inc("transcribe_ms", Date.now() - transcribeStartedAt);
+      metrics?.inc("transcribe_errors");
       console.warn("[transcribe] failed", String(err));
       if (config.VOICE_ATTACH_AUDIO) {
         await send(`⚠️ No pude transcribir el audio: ${esc(String(err))}\n<i>Se envía como archivo adjunto.</i>`);
@@ -647,7 +653,7 @@ export async function handleMessage(deps: BotDeps, msg: TelegramMessage): Promis
   // Download attachments.
   let downloadResult: DownloadedAttachments;
   try {
-    downloadResult = await downloadAttachments(config, tg, chatId, msg, { threadId: replyThread, settings: deps.settings, send });
+    downloadResult = await downloadAttachments(config, tg, chatId, msg, { threadId: replyThread, settings: deps.settings, send, metrics: deps.metrics });
   } catch (err) {
     await send(`❌ Could not download attachment: ${esc(String(err))}`);
     return;
