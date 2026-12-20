@@ -21,13 +21,6 @@ export type CardPreset = "minimal" | "balanced" | "verbose" | "terminal";
 
 export const CARD_PRESETS: CardPreset[] = ["minimal", "balanced", "verbose", "terminal"];
 
-export const PRESET_LABELS: Record<CardPreset, string> = {
-  minimal: "Minimal",
-  balanced: "Balanceado",
-  verbose: "Detallado",
-  terminal: "Terminal",
-};
-
 const PRESET_LABELS_I18N: Record<CardPreset, { es: string; en: string }> = {
   minimal: { es: "Minimal", en: "Minimal" },
   balanced: { es: "Balanceado", en: "Balanced" },
@@ -451,8 +444,6 @@ const LABELS_EN: Record<keyof ChatSettings, string> = {
   showTuiPrompts: "⌨️ TUI prompts",
   onboardingStep: "🎓 Onboarding",
 };
-
-export const LABELS = LABELS_ES;
 
 export function labelFor(key: keyof ChatSettings, loc: Locale = "es"): string {
   return (loc === "en" ? LABELS_EN : LABELS_ES)[key] ?? String(key);

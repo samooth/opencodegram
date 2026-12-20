@@ -10,10 +10,6 @@ import { contextUsage, esc, isAgentMonologue, markdownToHtml, toolIcon, truncate
 import { classifyFailure } from "./autoretry.js";
 import { isBusCallText, isBusToolName, parseBusCalls, parseBusEnvelope, type BusCall } from "./busplugin.js";
 
-export function truncateText(text: string, max: number): string {
-  return truncate(text, max);
-}
-
 /**
  * Render the live partial answer (model streaming buffer). The buffer often
  * contains shell commands / code mid-stream; showing it as a plain paragraph
@@ -403,7 +399,7 @@ export function renderVirtualShell(details: ChatSession["toolCallDetails"], limi
       const shown = outLines.length > MAX_OUT_LINES
         ? `${outLines.slice(0, MAX_OUT_LINES).join("\n")}\n<i>… (+${outLines.length - MAX_OUT_LINES} líneas)</i>`
         : output;
-      lines.push(truncateText(shown, limit));
+      lines.push(truncate(shown, limit));
     }
   }
   return lines.join("\n");

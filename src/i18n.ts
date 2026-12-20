@@ -358,8 +358,6 @@ export function initLocale(envLocale?: string): Locale {
   return current;
 }
 
-export function setLocale(l: Locale): Locale { current = l; return current; }
-
 /** Map a Telegram `language_code` to a supported UI locale. */
 export function detectLocale(languageCode?: string): Locale | undefined {
   const v = (languageCode ?? "").toLowerCase();
