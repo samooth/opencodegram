@@ -135,16 +135,16 @@ Each release publishes public images on GitHub Container Registry — no login
 needed to pull:
 
 ```bash
-docker pull ghcr.io/samooth/opencodegram:0.8.6           # bot (root Dockerfile)
-docker pull ghcr.io/samooth/opencodegram-opencode:0.8.6  # OpenCode server, minimal == :latest
+docker pull ghcr.io/samooth/opencodegram:0.8.7           # bot (root Dockerfile)
+docker pull ghcr.io/samooth/opencodegram-opencode:0.8.7  # OpenCode server, minimal == :latest
 ```
 
-Flavor tags carry the version too: `:webdev-0.8.6`, `:zig-0.8.6`, `:go-0.8.6`,
-`:rust-0.8.6`, `:full-0.8.6` (unversioned `:minimal`, `:webdev`, … aliases point
+Flavor tags carry the version too: `:webdev-0.8.7`, `:zig-0.8.7`, `:go-0.8.7`,
+`:rust-0.8.7`, `:full-0.8.7` (unversioned `:minimal`, `:webdev`, … aliases point
 to the newest release). The shipped `docker-compose.yml` still builds from
 source by default; to run the prebuilt images instead, set `image:` on each
-service — `ghcr.io/samooth/opencodegram-opencode:0.8.6` on `opencode` and
-`ghcr.io/samooth/opencodegram:0.8.6` on `bot` — then `docker compose pull &&
+service — `ghcr.io/samooth/opencodegram-opencode:0.8.7` on `opencode` and
+`ghcr.io/samooth/opencodegram:0.8.7` on `bot` — then `docker compose pull &&
 docker compose up -d` without `--build`. Pin by digest in production.
 
 **Two projects on one VPS:** `docs/DOCKER_TWO_INSTANCES.md`. No `git stash`
