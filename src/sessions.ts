@@ -81,7 +81,7 @@ export function listRepoDirectories(config: Config | Record<string, unknown>): s
 
 export function resolveRepoDirectory(config: Config | Record<string, unknown>, name: string): string | undefined {
   const root = getReposDirectory(config);
-  if (!root || !name || name.includes("/") || name.includes("\\\\") || name === "." || name === "..") return undefined;
+  if (!root || !name || name.includes("/") || name.includes("\\") || name === "." || name === "..") return undefined;
   const full = resolve(root, name);
   let rootReal = resolve(root);
   let fullReal = full;

@@ -30,9 +30,14 @@ export function createWebhookServer(deps: BotDeps): WebhookServer {
       const providedSecret = request.headers["x-telegram-bot-api-secret-token"];
       // Fail closed: a webhook without a configured secret is not allowed.
       const provided = Array.isArray(providedSecret) ? providedSecret[0] : providedSecret;
+      // Compare BYTE lengths: timingSafeEqual throws on a length mismatch and a
+      // multibyte header with the same string length as the secret must be a
+      // clean 403, never an exception inside the request listener.
+      const providedBuf = typeof provided === "string" ? Buffer.from(provided) : undefined;
+      const secretBuf = typeof secret === "string" ? Buffer.from(secret) : undefined;
       const secretOk =
-        !!secret && typeof provided === "string" && provided.length === secret.length &&
-        timingSafeEqual(Buffer.from(provided), Buffer.from(secret));
+        !!secretBuf && !!providedBuf && providedBuf.length === secretBuf.length &&
+        timingSafeEqual(providedBuf, secretBuf);
       if (!secretOk) {
         response.statusCode = 403;
         response.end("Forbidden");

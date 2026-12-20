@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { statfsSync } from "node:fs";
+import { timingSafeEqual } from "node:crypto";
 import type { Config } from "./config.js";
 import type { OpenCodeBridge } from "./opencode.js";
 import type { SessionStore } from "./store.js";
@@ -46,6 +47,14 @@ async function load(){
 function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
 load();setInterval(load,5000);
 </script></body></html>`;
+}
+
+/** Constant-time token comparison: never leak the prefix through timing. */
+function tokenEquals(provided: string | null | undefined, expected: string | undefined): boolean {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export type OpsServer = {
@@ -136,7 +145,7 @@ export function createOpsServer(deps: {
     }
     if (verifyWebSession(sessionToken(request))) return true;
     const token = config.WEB_APP_TOKEN;
-    if (token && url.searchParams.get("token") === token) return true;
+    if (token && tokenEquals(url.searchParams.get("token"), token)) return true;
     response.statusCode = 404;
     response.end("Not found");
     return false;
@@ -149,7 +158,7 @@ export function createOpsServer(deps: {
     }
     const header = request.headers.authorization;
     const bearer = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
-    return bearer === opsToken || url.searchParams.get("token") === opsToken;
+    return tokenEquals(bearer, opsToken) || tokenEquals(url.searchParams.get("token"), opsToken);
   };
   const unauthorized = (response: ServerResponse): void => {
     response.statusCode = 401;

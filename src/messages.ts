@@ -3,7 +3,7 @@ import { logger } from "./logger.js";
 import { isDangerousCommand } from "./dangerous.js";
 import { buildGlobalAllowed } from "./permissions.js";
 import type { ThreadRole } from "./permissions.js";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, access } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { BotDeps, SendFn } from "./context.js";
@@ -86,7 +86,19 @@ export async function downloadAttachments(
     const dir = join("/tmp/opencode/attachments", String(chatId));
     await mkdir(dir, { recursive: true });
     const rawName = suggestedName || info.file_path.split("/").pop() || `${fileId}.bin`;
-    const name = safeAttachmentName(rawName, fileId);
+    const safeName = safeAttachmentName(rawName, fileId);
+    // Different files often share a display name ("notes.txt"): never overwrite
+    // a previous attachment, or a prompt pointing at it would read new content.
+    let name = safeName;
+    for (let i = 1; ; i++) {
+      try {
+        await access(join(dir, name));
+      } catch {
+        break; // free
+      }
+      const dot = safeName.lastIndexOf(".");
+      name = dot > 0 ? `${safeName.slice(0, dot)}-${i}${safeName.slice(dot)}` : `${safeName}-${i}`;
+    }
     const path = join(dir, name);
     await writeFile(path, buf);
     const uri = pathToFileURL(path).href;

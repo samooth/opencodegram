@@ -45,7 +45,7 @@ export function noteTelegramSuccess(chatId: number): void {
   const entry = state.get(chatId);
   if (!entry) return;
   entry.lastSuccessAt = Date.now();
-  // One success halves the penalty so the gap recovers gradually.
+  // One success shaves a failure off the penalty so the gap recovers gradually.
   if (entry.failures > 0 && Date.now() - entry.lastFailureAt > 15_000) {
     entry.failures = Math.max(0, entry.failures - 1);
   }

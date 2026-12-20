@@ -821,7 +821,12 @@ ${body}
       }
     };
     const task = drain().finally(() => {
-      if (publishQueue.get(key) === task) publishQueue.delete(key);
+      if (publishQueue.get(key) !== task) return;
+      publishQueue.delete(key);
+      // A publish can land between drain's last empty check and this finally:
+      // restart the drain instead of leaving it pending until the next update.
+      const leftover = publishPending.get(key);
+      if (leftover) void publish(leftover.chatId, leftover.s, leftover.opts).catch(() => {});
     });
     publishQueue.set(key, task);
     await task;

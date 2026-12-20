@@ -97,4 +97,21 @@ describe("webhook dispatch", () => {
     await draining;
     expect(drained).toBe(true);
   });
+
+  test("a multibyte secret header is rejected with 403 instead of crashing", async () => {
+    const deps = makeDeps(async () => {});
+    server = createWebhookServer(deps);
+    const port = await waitForPort(server);
+
+    // Same UTF-16 length as "secret" but a different UTF-8 byte length: the
+    // old comparison fed timingSafeEqual mismatched buffers and threw inside
+    // the request listener.
+    const response = await fetch(`http://127.0.0.1:${port}/hook`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "ññññññ" },
+      body: JSON.stringify({ update_id: 9 }),
+    });
+
+    expect(response.status).toBe(403);
+  });
 });

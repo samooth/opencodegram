@@ -100,12 +100,20 @@ export function dispatchPolledUpdate(
 /** Telegram long-polling loop. Dispatches callbacks and messages. */
 export async function startPolling(deps: BotDeps): Promise<void> {
   const { tg, metrics, store } = deps;
+  // A loop restarted in the same process (tests, mode switch) must poll again.
+  stopRequested = false;
   const botId = deps.me?.id as number | undefined;
   const offsetFile = join(store.dataDir, "telegram_offset.json");
   let offset = loadOffset(offsetFile, botId);
   const seen = new Set<number>();
 
+  // Updates settle out of order across chats (each route has its own queue):
+  // never move the persisted offset backwards or Telegram would replay an
+  // already-processed update after a restart.
+  let persistedOffset = -1;
   const saveOffset = (value: number) => {
+    if (value <= persistedOffset) return;
+    persistedOffset = value;
     try {
       jsonWrite(offsetFile, { offset: value, botId }, false);
     } catch (err) {
