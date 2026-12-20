@@ -90,8 +90,8 @@ temporales pequeños y límpialos al terminar.
   `data/sessions.log`, see the breadcrumb protocol below).
 
 OpenCode 2.6.6 runs locally. The daemon reads `.env` automatically under Bun.
-The bot's own package version lives in `package.json` (`0.8.8`), tagged as
-`v0.8.8`; OpenCode's version is independent of it.
+The bot's own package version lives in `package.json` (`0.8.9`), tagged as
+`v0.8.9`; OpenCode's version is independent of it.
 
 ## Architecture
 
@@ -204,7 +204,7 @@ Limits: documents 45 MB, text preview 160 KB / 160 lines, zip excludes
 
 ## Tests
 
-`bun test` covers (700 tests across 59 files):
+`bun test` covers (700 tests across 61 files):
 
 - `tests/store.test.ts` — route/tab isolation, persistence, retirement,
   reply-to message routing, single-route session ownership (a session moved to
