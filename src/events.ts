@@ -23,7 +23,7 @@ import type { TranscriptManager } from "./transcriptmanager.js";
 import { renderResourceBlock } from "./resources.js";
 import { recordTurnStatFromSession } from "./stats.js";
 import { cleanShellOutput } from "./status-render.js";
-import { parseModelRef } from "./util.js";
+import { parseFallbackModels } from "./util.js";
 import { dtrace } from "./debuglog.js";
 import { t } from "./i18n.js";
 
@@ -1047,7 +1047,7 @@ const handleSessionTextEnded: EventHandler = async (event, deps) => {
     } else {
       // Fallback without the session card: send a standalone message.
       const quickKeyboard: Array<Array<{ text: string; callback_data: string }>> = [
-        [{ text: "📂 Sessions", callback_data: "panel:sessions" }, { text: "🏠 Panel", callback_data: "panel:home" }],
+        [{ text: t("sessions", settings.get(chatId).locale), callback_data: s ? sessionsCallback(s.sessionId) : "panel:sessions" }, { text: "🏠 Panel", callback_data: "panel:home" }],
       ];
       let extraHtml = "";
       if (s && s.toolCallDetails.length && (settings.get(chatId).showTools ?? true)) {
@@ -1280,7 +1280,7 @@ const handlePermissionReplied: EventHandler = async (event, deps) => {
 };
 
 const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
-  const { tg, oc, store, finishStatus, config } = deps;
+  const { tg, oc, store, finishStatus, config, settings } = deps;
   const { findSessionById, resolveChatId, resolveThreadId, lastPromptBySession } = store;
   const e = event as { type: string; data?: Record<string, unknown> };
   const sessionId = e.data?.sessionID as string | undefined;
@@ -1299,9 +1299,13 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
     // the old model is lost, which is expected when it is failing).
     let switchedToFallback = false;
     if (sessionId && config?.FALLBACK_MODEL && (failure.kind === "rate-limit" || failure.kind === "quota")) {
-      const fallback = parseModelRef(config.FALLBACK_MODEL);
       const current = s?.model;
-      if (fallback && (!current || current.id !== fallback.id || current.providerID !== fallback.providerID)) {
+      // Multiple fallbacks are tried in order; the first one that accepts the
+      // switch wins. Fallbacks equal to the current model are skipped.
+      const fallbacks = parseFallbackModels(config.FALLBACK_MODEL).filter((fallback) =>
+        !current || current.id !== fallback.id || current.providerID !== fallback.providerID,
+      );
+      for (const fallback of fallbacks) {
         try {
           await oc.switchModel(sessionId, fallback);
           if (s) s.model = { ...fallback };
@@ -1311,6 +1315,7 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
             sessionHeader(s ?? null, sessionId) + `↪️ Cambiando al modelo de respaldo: <code>${esc(fallback.providerID)}/${esc(fallback.id)}</code>`,
             threadOpts(resolveThreadId(sessionId)),
           ).catch((err) => console.warn("[events]", err?.message ?? err));
+          break;
         } catch (err) {
           console.warn("[events] fallback model switch failed", err instanceof Error ? err.message : String(err));
         }
@@ -1412,7 +1417,7 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
             inline_keyboard: [[
               { text: "🔁 Reintentar", callback_data: `retry:${sessionId}` },
               { text: "🧠 Cambiar modelo", callback_data: `panel:ms:${sessionId}` },
-            ], [{ text: "📂 Sesiones", callback_data: sessionsCallback(sid) }]],
+            ], [{ text: t("sessions", settings.get(chatId).locale), callback_data: sessionsCallback(sid) }]],
           },
         },
       ).catch((err) => console.warn("[events] exhausted notice failed", err?.message ?? err));

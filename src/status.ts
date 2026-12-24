@@ -889,7 +889,7 @@ ${markdownToHtml(chunk)}</blockquote>`;
       }
       const fullThinking = (!s.stopped && s.reasoningBuffer.trim()) ? s.reasoningBuffer.trim() : "";
       const text = clampText(renderFinished(s, settings, !fullThinking || !settings.showThinking), RICH_MESSAGE_LIMIT);
-      const keyboard = finishedKeyboard(editDetails, undefined, s, messageId);
+      const keyboard = finishedKeyboard(editDetails, undefined, s, messageId, settings.locale);
       await tg
         .editRichMessage(chatId, messageId, text, {
           ...threadOptsFor(s),
@@ -987,7 +987,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     return lines.join("\n");
   };
 
-  const finishedKeyboard = (editDetails: ChatSession["toolCallDetails"], expandedEditIndex: number | undefined, target: ChatSession, messageId?: number): Array<Array<{ text: string; callback_data?: string; copy_text?: { text: string } }>> => {
+  const finishedKeyboard = (editDetails: ChatSession["toolCallDetails"], expandedEditIndex: number | undefined, target: ChatSession, messageId?: number, locale: ChatSettings["locale"] = "es"): Array<Array<{ text: string; callback_data?: string; copy_text?: { text: string } }>> => {
     const keyboard: Array<Array<{ text: string; callback_data?: string; copy_text?: { text: string } }>> = [];
     editDetails.forEach((detail: ChatSession["toolCallDetails"][number], index: number) => {
       const file = relativeEditPath(target, extractEditFile(detail.input) ?? `edit ${index + 1}`);
@@ -1005,7 +1005,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     }
     keyboard.push([
       { text: "🧠 Modelo", callback_data: `panel:ms:${target.sessionId}` },
-      { text: "📂 Sesiones", callback_data: sessionsCallback(target.sessionId) },
+      { text: t("sessions", locale), callback_data: sessionsCallback(target.sessionId) },
     ]);
     return keyboard;
   };
@@ -1065,7 +1065,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
         lines.push(`<blockquote expandable><pre><code class="language-diff">${colorDiff(expanded ? diff : capDiff(diff, 12))}</code></pre></blockquote>`);
       }
     });
-    const keyboard = finishedKeyboard(resolved.edits, next, (resolved.s ?? ({ sessionId: resolved.snapshotId ?? "unknown", directory: resolved.directory } as unknown as ChatSession)), messageId);
+    const keyboard = finishedKeyboard(resolved.edits, next, (resolved.s ?? ({ sessionId: resolved.snapshotId ?? "unknown", directory: resolved.directory } as unknown as ChatSession)), messageId, settings.locale);
     const opts = resolved.s ? threadOptsFor(resolved.s) : threadOpts(resolved.threadId);
     await tg.editRichMessage(chatId, messageId, clampText(lines.join("\n"), RICH_MESSAGE_LIMIT), {
       ...opts,
@@ -1094,7 +1094,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     }
     const full = `${resolved.header}\n<b>Revisión de cambios</b> (${resolved.edits.length})\n${table}\n\n${parts.join("\n\n")}`;
     const fallback = resolved.s ?? ({ sessionId: resolved.snapshotId ?? "unknown", directory: resolved.directory } as unknown as ChatSession);
-    const reviewKeyboard = finishedKeyboard(resolved.edits, undefined, fallback, messageId);
+    const reviewKeyboard = finishedKeyboard(resolved.edits, undefined, fallback, messageId, settings.locale);
     reviewKeyboard.push([{ text: "📦 Descargar .patch", callback_data: `patch:${messageId}` }]);
     const plain = plainDiff(resolved.edits, "unified", resolved.directory);
     const nativeCopy = copyTextButton(0, "📋 Copiar diff", plain);
@@ -1161,7 +1161,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     const { added, removed } = editStats(detail.input);
     const text = `${resolved.header}<h4>✏️ ${esc(file)} <i>+${added}/-${removed}</i></h4>\n<blockquote expandable><pre><code class="language-diff">${colorDiff(diff)}</code></pre></blockquote>`;
     const target = resolved.s ?? ({ sessionId: resolved.snapshotId ?? "unknown", directory: resolved.directory } as unknown as ChatSession);
-    const keyboard = finishedKeyboard(resolved.edits, index, target, resolved.s?.detailMessageId ?? messageId);
+    const keyboard = finishedKeyboard(resolved.edits, index, target, resolved.s?.detailMessageId ?? messageId, settings.locale);
     const opts = resolved.s ? threadOptsFor(resolved.s) : threadOpts(resolved.threadId);
     const html = clampText(text, RICH_MESSAGE_LIMIT);
     const markup = { reply_markup: { inline_keyboard: keyboard } };

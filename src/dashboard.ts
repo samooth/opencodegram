@@ -7,6 +7,7 @@ import type { SettingsStore } from "./settings.js";
 import type { TelegramClient } from "./telegram.js";
 import { renderResourceBlock } from "./resources.js";
 import { esc, sessionHeader, toolIcon, truncate } from "./util.js";
+import { t } from "./i18n.js";
 
 export type DashboardDeps = {
   tg: TelegramClient;
@@ -106,7 +107,7 @@ export function createDashboardManager({ tg, store, settings, threadOptsFor, oc 
       { text: "⚙️ Settings", callback_data: "panel:settings" },
     ]);
     keyboard.push([
-      { text: "📂 Sesiones", callback_data: sessionsCallback(s.sessionId) },
+      { text: t("sessions", settings.get(chatId).locale), callback_data: sessionsCallback(s.sessionId) },
       { text: "🏠 Panel", callback_data: "panel:home" },
     ]);
     return { html, keyboard };

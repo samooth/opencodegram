@@ -591,7 +591,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       const mark = entry.current ? " · <b>✓ aquí</b>" : "";
       return `<p>${stateIcon(entry)} <b>${title}</b> · ${model} · <i>${where}</i> · <code>ID: ${shortSessionId(entry.sessionId)}</code>${mark}</p>`;
     });
-    const noneLine = entries.length ? "" : "<p><i>No hay sesiones activas en este chat. Usa ➕ Nueva o 📂 Sesiones.</i></p>";
+    const noneLine = entries.length ? "" : `<p><i>No hay sesiones activas en este chat. Usa ${t("newButton", localeOf(chatId))} o ${t("sessions", localeOf(chatId))}.</i></p>`;
     const systemParts = [
       ocInfo ? `OpenCode v${esc((ocInfo as { version?: string }).version ?? "")}` : "OpenCode sin respuesta",
       `sessions ${sessionCount}`,

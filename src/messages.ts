@@ -1,4 +1,4 @@
-import { detectLocale } from "./i18n.js";
+import { detectLocale, t } from "./i18n.js";
 import { sessionsCallback } from "./callback-data.js";
 import { logger } from "./logger.js";
 import { isDangerousCommand } from "./dangerous.js";
@@ -251,7 +251,8 @@ export async function showSessionPicker(
     if (p < totalPages - 1) nav.push({ text: "▶", callback_data: `spick:${p + 1}` });
     rows.push(nav);
   }
-  rows.push([{ text: "➕ Nueva sesión", callback_data: "panel:new" }, { text: "📂 Sesiones", callback_data: "panel:sessions" }]);
+  const pickerLoc = deps.settings?.get?.(chatId)?.locale === "en" ? "en" : "es";
+  rows.push([{ text: t("newButton", pickerLoc), callback_data: "panel:new" }, { text: t("sessions", pickerLoc), callback_data: "panel:sessions" }]);
 
   await tg.sendRichMessage(
     chatId,
@@ -847,7 +848,7 @@ export async function handleTextMessage(
           const e = String(err);
           const isLimit = /limit|usage|quota|provider|subscribe|free/i.test(e);
           const kb = isLimit
-            ? [[{ text: "🧠 Cambiar modelo", callback_data: `panel:ms:${s.sessionId}` }, { text: "📂 Sesiones", callback_data: sessionsCallback(s.sessionId) }]]
+            ? [[{ text: "🧠 Cambiar modelo", callback_data: `panel:ms:${s.sessionId}` }, { text: t("sessions", deps.settings?.get?.(chatId)?.locale === "en" ? "en" : "es"), callback_data: sessionsCallback(s.sessionId) }]]
             : [[{ text: "⚡ Commands", callback_data: "panel:commands" }, { text: "🏠 Panel", callback_data: "panel:home" }]];
           return send(`${sessionHeader(s)}❌ ${esc(e)}\n\nUse /commands to see available commands.`, { reply_markup: { inline_keyboard: kb } });
         });

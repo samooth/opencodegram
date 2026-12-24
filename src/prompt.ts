@@ -1,5 +1,6 @@
 import type { BotDeps, SendFn } from "./context.js";
 import { sessionsCallback } from "./callback-data.js";
+import { t, type Locale } from "./i18n.js";
 import type { ChatSession } from "./types.js";
 import { esc, sessionHeader } from "./util.js";
 import { logger } from "./logger.js";
@@ -17,9 +18,10 @@ async function reportPromptError(
 ): Promise<void> {
   const errMsg = String(text);
   const isLimit = /limit|usage|quota|provider|subscribe|free/i.test(errMsg);
+  const loc: Locale = deps.settings?.get?.(chatId)?.locale === "en" ? "en" : "es";
   const keyboard: Array<Array<{ text: string; callback_data: string }>> = [[
     { text: "🧠 Cambiar modelo", callback_data: `panel:ms:${s.sessionId}` },
-    { text: "📂 Sesiones", callback_data: sessionsCallback(s.sessionId) },
+    { text: t("sessions", loc), callback_data: sessionsCallback(s.sessionId) },
   ]];
   const opts = isLimit
     ? { ...deps.store.threadOptsFor(s), reply_markup: { inline_keyboard: keyboard } }

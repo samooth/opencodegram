@@ -479,6 +479,31 @@ describe("model fallback", () => {
     resetAutoRetryForTests();
   });
 
+  test("walks a comma-separated fallback list until one accepts the switch", async () => {
+    const { deps, session, switched, sid } = fallbackSetup();
+    deps.config = { FALLBACK_MODEL: "opencode/broken-free, opencode/second-free", AUTO_RETRY_ENABLED: true } as any;
+    deps.oc.switchModel = async (sessionId: string, next: any) => {
+      switched.push({ sessionId, next });
+      if (next.id === "broken-free") throw new Error("model unavailable");
+    };
+    const { notePromptSent, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    notePromptSent(sid, "haz algo");
+    await handleEvent({ type: "session.execution.failed", data: { sessionID: sid, error: { message: "429 rate limit exceeded" } } }, deps);
+    expect(switched.map((x) => x.next.id)).toEqual(["broken-free", "second-free"]);
+    expect(session.model.id).toBe("second-free");
+    resetAutoRetryForTests();
+  });
+
+  test("skips fallbacks equal to the current model", async () => {
+    const { deps, switched, sid } = fallbackSetup({ id: "a-free", providerID: "opencode" });
+    deps.config = { FALLBACK_MODEL: "opencode/a-free, opencode/b-free", AUTO_RETRY_ENABLED: true } as any;
+    const { notePromptSent, resetAutoRetryForTests } = await import("../src/autoretry.js");
+    notePromptSent(sid, "haz algo");
+    await handleEvent({ type: "session.execution.failed", data: { sessionID: sid, error: { message: "429 rate limit exceeded" } } }, deps);
+    expect(switched.map((x) => x.next.id)).toEqual(["b-free"]);
+    resetAutoRetryForTests();
+  });
+
   test("no switch when the session already runs the fallback", async () => {
     const { deps, switched, sid } = fallbackSetup({ id: "subq-savant-1.4-free", providerID: "opencode" });
     const { notePromptSent, resetAutoRetryForTests } = await import("../src/autoretry.js");

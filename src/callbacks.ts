@@ -1,5 +1,5 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
-import { fitCallbackValue, resolveCallbackValue, SESSIONS_CALLBACK_PREFIX } from "./callback-data.js";
+import { fitCallbackValue, resolveCallbackValue, SESSIONS_CALLBACK_PREFIX, sessionsCallback } from "./callback-data.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
 import { t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
@@ -310,7 +310,7 @@ async function handleModel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
     await deps.tg.answerCallbackQuery(cq.id, targetId ? "Target session not found" : "No hay sesión activa").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     await deps.tg.sendRichMessage(chatId, targetId ? `Target session not found: <code>${esc(targetId)}</code>` : "No active session in this chat/topic. Activate or create one first.", {
       ...threadOpts(threadId),
-      reply_markup: { inline_keyboard: [[{ text: "📂 Sessions", callback_data: "panel:sessions" }, { text: "➕ New", callback_data: "panel:new" }]] },
+      reply_markup: { inline_keyboard: [[{ text: t("sessions", chatLocale(deps, chatId)), callback_data: targetId ? sessionsCallback(targetId) : "panel:sessions" }, { text: "➕ New", callback_data: "panel:new" }]] },
     }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
@@ -382,7 +382,7 @@ async function handleVariant(deps: BotDeps, cq: TelegramCallbackQuery, chatId: n
     await deps.tg.answerCallbackQuery(cq.id, targetId ? "Target session not found" : "No hay sesión activa").catch((err) => console.warn("[callbacks]", err?.message ?? err));
     await deps.tg.sendRichMessage(chatId, targetId ? `Target session not found: <code>${esc(targetId)}</code>` : "No active session in this chat/topic. Activate or create one first.", {
       ...threadOpts(threadId),
-      reply_markup: { inline_keyboard: [[{ text: "📂 Sessions", callback_data: "panel:sessions" }, { text: "➕ New", callback_data: "panel:new" }]] },
+      reply_markup: { inline_keyboard: [[{ text: t("sessions", chatLocale(deps, chatId)), callback_data: targetId ? sessionsCallback(targetId) : "panel:sessions" }, { text: "➕ New", callback_data: "panel:new" }]] },
     }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     return;
   }
@@ -1528,7 +1528,7 @@ export async function handleCallback(deps: BotDeps, cq: TelegramCallbackQuery): 
       store.forgetSession(sessionId);
       if (cq.message?.message_id !== undefined) {
         await tg.editRichMessage(chatId, cq.message.message_id, `✅ Deleted <code>${esc(sessionId)}</code>`, {
-          reply_markup: { inline_keyboard: [[{ text: "📂 Sessions", callback_data: "panel:sessions" }, { text: "🏠 Panel", callback_data: "panel:home" }]] },
+          reply_markup: { inline_keyboard: [[{ text: t("sessions", chatLocale(deps, chatId)), callback_data: "panel:sessions" }, { text: t("panel", chatLocale(deps, chatId)), callback_data: "panel:home" }]] },
         }).catch((err) => console.warn("[callbacks]", err?.message ?? err));
       }
     } catch (err) {

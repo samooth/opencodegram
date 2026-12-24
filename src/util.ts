@@ -124,6 +124,25 @@ export function parseModelRef(ref: string | undefined): { providerID: string; id
   };
 }
 
+/**
+ * Parse a list of fallback models: comma, semicolon or whitespace separated.
+ * Model ids may contain ':' (e.g. ":free") and '#' (variant), so those are not
+ * separators. Invalid entries are ignored and duplicates dropped in order.
+ */
+export function parseFallbackModels(refs: string | undefined): Array<{ providerID: string; id: string; variant?: string }> {
+  const out: Array<{ providerID: string; id: string; variant?: string }> = [];
+  const seen = new Set<string>();
+  for (const part of String(refs ?? "").split(/[,;\s]+/)) {
+    const parsed = parseModelRef(part);
+    if (!parsed) continue;
+    const key = `${parsed.providerID}/${parsed.id}${parsed.variant ? `#${parsed.variant}` : ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(parsed);
+  }
+  return out;
+}
+
 /** Plain-text version of a rich HTML message, for clipboard fallbacks. Decodes entities once (&amp; last). */
 export function htmlToPlainText(html: string): string {
   return html

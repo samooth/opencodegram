@@ -181,6 +181,26 @@ describe("htmlToPlainText", () => {
   });
 });
 
+describe("parseFallbackModels", () => {
+  test("splits a comma-separated list of fallbacks in order", async () => {
+    const { parseFallbackModels } = await import("../src/util.js");
+    expect(parseFallbackModels("opencode/a-free, kilo/particle-ai/particle-1:free , bad")).toEqual([
+      { providerID: "opencode", id: "a-free" },
+      { providerID: "kilo", id: "particle-ai/particle-1:free" },
+    ]);
+  });
+
+  test("accepts newlines/semicolons, drops duplicates and keeps variants", async () => {
+    const { parseFallbackModels } = await import("../src/util.js");
+    expect(parseFallbackModels("opencode/a#max; opencode/a#max\nopenrouter/b")).toEqual([
+      { providerID: "opencode", id: "a", variant: "max" },
+      { providerID: "openrouter", id: "b" },
+    ]);
+    expect(parseFallbackModels("")).toEqual([]);
+    expect(parseFallbackModels(undefined)).toEqual([]);
+  });
+});
+
 describe("parseModelRef", () => {
   test("splits provider, model and optional variant", async () => {
     const { parseModelRef } = await import("../src/util.js");
