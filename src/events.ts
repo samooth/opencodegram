@@ -12,7 +12,7 @@ import { closeThoughts, createTurnActivity, finishTool, recordThought, recordTho
 import { clampText, esc, markdownToHtml, sessionDirectory, sessionHeader, threadOpts, toolIcon, truncate } from "./util.js";
 import { splitBySections, splitMarkdown } from "./transcript.js";
 import { logger } from "./logger.js";
-import { fitCallbackValue } from "./callback-data.js";
+import { fitCallbackValue, sessionsCallback } from "./callback-data.js";
 import type { TodoItem } from "./todos.js";
 
 const MAX_ARTIFACT_CANDIDATES = 20;
@@ -1412,7 +1412,7 @@ const handleSessionExecutionFailed: EventHandler = async (event, deps) => {
             inline_keyboard: [[
               { text: "🔁 Reintentar", callback_data: `retry:${sessionId}` },
               { text: "🧠 Cambiar modelo", callback_data: `panel:ms:${sessionId}` },
-            ], [{ text: "📂 Sesiones", callback_data: "panel:sessions" }]],
+            ], [{ text: "📂 Sesiones", callback_data: sessionsCallback(sid) }]],
           },
         },
       ).catch((err) => console.warn("[events] exhausted notice failed", err?.message ?? err));

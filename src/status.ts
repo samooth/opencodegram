@@ -1,4 +1,5 @@
 import { t } from "./i18n.js";
+import { sessionsCallback } from "./callback-data.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1004,7 +1005,7 @@ ${esc(sum.slice(0, 2000))}</blockquote>`);
     }
     keyboard.push([
       { text: "🧠 Modelo", callback_data: `panel:ms:${target.sessionId}` },
-      { text: "📂 Sesiones", callback_data: "panel:sessions" },
+      { text: "📂 Sesiones", callback_data: sessionsCallback(target.sessionId) },
     ]);
     return keyboard;
   };

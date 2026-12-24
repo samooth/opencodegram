@@ -147,6 +147,7 @@ describe("P0 panels and cards follow each chat's locale", () => {
     expect(en.keyboard?.flat().some((b) => b.text === "📊 Status")).toBe(true);
     expect(digestKeyboard("ses_x", "en").flat().some((b) => b.text === "📂 Sessions")).toBe(true);
     expect(digestKeyboard("ses_x", "es").flat().some((b) => b.text === "📂 Sesiones")).toBe(true);
+    expect(digestKeyboard("ses_x", "es").flat().find((b) => b.text === "📂 Sesiones")?.callback_data).toBe("panel:sessions:ses_x");
   });
 
   test("transcript footer uses labeled buttons in the session chat's locale", () => {

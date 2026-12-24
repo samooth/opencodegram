@@ -148,6 +148,14 @@ describe("transcript manager", () => {
     });
   });
 
+  test("the Sessions button opens the picker scoped to this session's repo", () => {
+    const { transcript } = makeHarness();
+    const s = makeSession({ sessionId: "ses_repo_ctx" });
+    const kb = transcript.cardKeyboard(1, s, 0, 1).flat();
+    const btn = kb.find((b: any) => b.text === "📂 Sesiones");
+    expect(btn?.callback_data).toBe("panel:sessions:ses_repo_ctx");
+  });
+
   describe("finished edit keyboard", () => {
     test("uses one edits toggle instead of per-file buttons", () => {
       const { transcript, store } = makeHarness();

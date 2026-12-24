@@ -1,4 +1,5 @@
 import { detectLocale } from "./i18n.js";
+import { sessionsCallback } from "./callback-data.js";
 import { logger } from "./logger.js";
 import { isDangerousCommand } from "./dangerous.js";
 import { buildGlobalAllowed } from "./permissions.js";
@@ -846,7 +847,7 @@ export async function handleTextMessage(
           const e = String(err);
           const isLimit = /limit|usage|quota|provider|subscribe|free/i.test(e);
           const kb = isLimit
-            ? [[{ text: "🧠 Cambiar modelo", callback_data: `panel:ms:${s.sessionId}` }, { text: "📂 Sesiones", callback_data: "panel:sessions" }]]
+            ? [[{ text: "🧠 Cambiar modelo", callback_data: `panel:ms:${s.sessionId}` }, { text: "📂 Sesiones", callback_data: sessionsCallback(s.sessionId) }]]
             : [[{ text: "⚡ Commands", callback_data: "panel:commands" }, { text: "🏠 Panel", callback_data: "panel:home" }]];
           return send(`${sessionHeader(s)}❌ ${esc(e)}\n\nUse /commands to see available commands.`, { reply_markup: { inline_keyboard: kb } });
         });

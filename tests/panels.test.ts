@@ -44,6 +44,7 @@ function makeDeps(sessions: any[] = []) {
     routeKey: store.routeKey,
     chatBySession: store.chatBySession,
     deliveryBySession: store.deliveryBySession,
+    findSessionById: store.findSessionById,
     getSessionStatus: (sid: string) => store.getSessionStatus(sid),
     metrics: { inc: () => {}, recordError: () => {} } as any,
   });
@@ -71,7 +72,7 @@ describe("panels", () => {
     expect(htmlOf(sent[1])).toContain("proyecto-b");
     expect(keyboard.flat().some((b: any) => b.callback_data === "use:ses_a")).toBe(true);
     expect(keyboard.flat().some((b: any) => b.callback_data === "use:ses_c")).toBe(true);
-    expect(keyboard.flat().some((b: any) => b.text === "◀ Carpetas")).toBe(true);
+    expect(keyboard.flat().some((b: any) => b.text === "📁 Todos los repos")).toBe(true);
   });
 
   test("showSessions back returns to the folder list", async () => {
@@ -131,6 +132,99 @@ describe("panels", () => {
       .map((b: any) => b.callback_data)
       .filter((d: string) => typeof d === "string" && d.startsWith("use:"));
     expect(ids).toEqual(["use:ses_topic", "use:ses_other"]);
+  });
+});
+
+describe("sessions folder pagination", () => {
+  test("the repo list is paginated instead of overflowing the keyboard", async () => {
+    const sessions = Array.from({ length: 20 }, (_, i) => ({
+      id: `ses_${i}`,
+      title: `t${i}`,
+      directory: `/repos/repo-${String(i).padStart(2, "0")}`,
+      time: { updated: 1000 - i },
+    }));
+    const { panels, sent } = makeDeps(sessions);
+    const markupOf = (a: any[]) => (typeof a[1] === "number" ? a[3] : a[2]).reply_markup;
+    await panels.showSessions(123, 0);
+    let keyboard = markupOf(sent[0]).inline_keyboard;
+    let folderButtons = keyboard.flat().filter((b: any) => String(b.callback_data).startsWith("sessions:folder:"));
+    expect(folderButtons).toHaveLength(8);
+    expect(folderButtons[0].text).toBe("📁 repo-00");
+    expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:1:all")).toBe(true);
+    expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:0:all")).toBe(false);
+    // Second page keeps the global folder index so the callback opens the right repo.
+    await panels.showSessions(123, 1);
+    keyboard = markupOf(sent[1]).inline_keyboard;
+    folderButtons = keyboard.flat().filter((b: any) => String(b.callback_data).startsWith("sessions:folder:"));
+    expect(folderButtons).toHaveLength(8);
+    expect(folderButtons[0].text).toBe("📁 repo-08");
+    expect(folderButtons[0].callback_data).toBe("sessions:folder:8");
+    expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:0:all")).toBe(true);
+    expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:2:all")).toBe(true);
+    await panels.showSessions(123, 2);
+    keyboard = markupOf(sent[2]).inline_keyboard;
+    folderButtons = keyboard.flat().filter((b: any) => String(b.callback_data).startsWith("sessions:folder:"));
+    expect(folderButtons).toHaveLength(4);
+    expect(folderButtons[3].callback_data).toBe("sessions:folder:19");
+    expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:3:all")).toBe(false);
+    // A folder on page 2 still opens with its global index.
+    await panels.showSessions(123, 0, 5, undefined, undefined, undefined, { folderIndex: 8 });
+    const call = sent[sent.length - 1];
+    const html = typeof call[1] === "number" ? call[2] : call[1];
+    expect(String(html)).toContain("repo-08");
+  });
+});
+
+describe("sessions opened from a session card", () => {
+  test("showSessions opens the current session's repo first and offers all repos", async () => {
+    const sessions = [
+      { id: "ses_a1", title: "alpha 1", directory: "/repos/alpha", time: { updated: 100 } },
+      { id: "ses_a2", title: "alpha 2", directory: "/repos/alpha", time: { updated: 90 } },
+      { id: "ses_b1", title: "beta 1", directory: "/repos/beta", time: { updated: 200 } },
+      { id: "ses_b2", title: "beta 2", directory: "/repos/beta", time: { updated: 190 } },
+    ];
+    const { panels, sent } = makeDeps(sessions);
+    const markupOf = (a: any[]) => (typeof a[1] === "number" ? a[3] : a[2]).reply_markup;
+    await panels.showSessions(123, 0, undefined, undefined, undefined, undefined, { sessionId: "ses_b1" });
+    const call = sent[sent.length - 1];
+    const html = typeof call[1] === "number" ? call[2] : call[1];
+    const keyboard = markupOf(call).inline_keyboard;
+    expect(String(html)).toContain("beta");
+    const useIds = keyboard.flat().map((b: any) => b.callback_data).filter((d: string) => typeof d === "string" && d.startsWith("use:")).sort();
+    expect(useIds).toEqual(["use:ses_b1", "use:ses_b2"]);
+    const all = keyboard.flat().find((b: any) => b.callback_data === "sessions:back");
+    expect(all?.text).toBe("📁 Todos los repos");
+    // "Todos los repos" returns to the paginated repo list.
+    await panels.showSessions(123, 0, 5, undefined, undefined, undefined, { sessionId: "ses_b1" });
+    await panels.showSessions(123, 0, 5, undefined, undefined, undefined, { back: true });
+    const backKeyboard = markupOf(sent[sent.length - 1]).inline_keyboard;
+    expect(backKeyboard.flat().some((b: any) => b.callback_data === "sessions:folder:0")).toBe(true);
+  });
+
+  test("paging inside the repo opened from a session keeps the folder", async () => {
+    const sessions = Array.from({ length: 10 }, (_, i) => ({
+      id: `ses_b${i}`,
+      title: `b${i}`,
+      directory: "/repos/beta",
+      time: { updated: 1000 - i },
+    }));
+    const { panels, sent } = makeDeps(sessions);
+    await panels.showSessions(123, 0, undefined, undefined, undefined, undefined, { sessionId: "ses_b0" });
+    // The fresh message returned message_id 1; paging it must stay in beta.
+    await panels.showSessions(123, 1, 1);
+    const edit = sent.find((a) => a[1] === 1) ?? sent[sent.length - 1];
+    const keyboard = (edit.length > 3 ? edit[3] : edit[2]).reply_markup.inline_keyboard;
+    const useIds = keyboard.flat().map((b: any) => b.callback_data).filter((d: string) => typeof d === "string" && d.startsWith("use:"));
+    expect(useIds).toEqual(["use:ses_b8", "use:ses_b9"]);
+    expect(String(edit[2])).toContain("beta");
+  });
+
+  test("opening a repo from a session without a matching row falls back to the repo list", async () => {
+    const sessions = [{ id: "ses_a", title: "a", directory: "/repos/alpha" }];
+    const { panels, sent } = makeDeps(sessions);
+    await panels.showSessions(123, 0, undefined, undefined, undefined, undefined, { sessionId: "ses_missing" });
+    const keyboard = sent[sent.length - 1][2].reply_markup.inline_keyboard;
+    expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:folder:0")).toBe(true);
   });
 });
 

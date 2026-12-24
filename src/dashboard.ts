@@ -1,4 +1,5 @@
 import type { OpenCodeBridge } from "./opencode.js";
+import { sessionsCallback } from "./callback-data.js";
 import type { InlineKeyboard } from "./apitypes.js";
 import type { ChatSession } from "./types.js";
 import type { SessionStore } from "./store.js";
@@ -105,7 +106,7 @@ export function createDashboardManager({ tg, store, settings, threadOptsFor, oc 
       { text: "⚙️ Settings", callback_data: "panel:settings" },
     ]);
     keyboard.push([
-      { text: "📂 Sesiones", callback_data: "panel:sessions" },
+      { text: "📂 Sesiones", callback_data: sessionsCallback(s.sessionId) },
       { text: "🏠 Panel", callback_data: "panel:home" },
     ]);
     return { html, keyboard };

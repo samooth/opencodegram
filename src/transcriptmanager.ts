@@ -1,4 +1,5 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
+import { sessionsCallback } from "./callback-data.js";
 import { t, type Locale } from "./i18n.js";
 import type { TelegramClient } from "./telegram.js";
 import type { CardView, ChatSession } from "./types.js";
@@ -588,7 +589,7 @@ ${body}
     if (!view.unified) {
       keyboard.push([
         { text: t("panel", loc), callback_data: "panel:home" },
-        { text: t("sessions", loc), callback_data: "panel:sessions" },
+        { text: t("sessions", loc), callback_data: sessionsCallback(s.sessionId) },
         { text: t("export", loc), callback_data: `histfmt:${s.sessionId}` },
       ]);
       keyboard.push([

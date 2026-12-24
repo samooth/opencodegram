@@ -1,5 +1,5 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
-import { fitCallbackValue, resolveCallbackValue } from "./callback-data.js";
+import { fitCallbackValue, resolveCallbackValue, SESSIONS_CALLBACK_PREFIX } from "./callback-data.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
 import { t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
@@ -827,11 +827,14 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
     await panels.showStatus(chatId, threadId, editId);
     return;
   }
-  if (data === "panel:sessions") {
+  if (data === "panel:sessions" || data.startsWith(SESSIONS_CALLBACK_PREFIX)) {
     await tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
     // Always send a fresh message (do not replace the clicked one) so the
     // sessions list stays visible and does not overwrite the current view.
-    await panels.showSessions(chatId, 0, undefined, threadId);
+    const raw = data.startsWith(SESSIONS_CALLBACK_PREFIX) ? data.slice(SESSIONS_CALLBACK_PREFIX.length) : "";
+    const sessionId = raw ? resolveCallbackValue(SESSIONS_CALLBACK_PREFIX, raw) : "";
+    if (sessionId) await panels.showSessions(chatId, 0, undefined, threadId, undefined, undefined, { sessionId });
+    else await panels.showSessions(chatId, 0, undefined, threadId);
     return;
   }
   if (data === "panel:new") {

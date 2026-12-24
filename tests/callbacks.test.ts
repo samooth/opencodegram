@@ -1116,3 +1116,54 @@ describe("per-session collapse preferences", () => {
     expect(deps.store.getSessionCollapse(s.sessionId)).toBeUndefined();
   });
 });
+
+describe("sessions callbacks", () => {
+  test("the Sessions button of a session opens its repo first", async () => {
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "panel:sessions:ses_x" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls).toEqual([[123, 0, undefined, undefined, undefined, undefined, { sessionId: "ses_x" }]]);
+  });
+
+  test("a long session id in the Sessions button survives Telegram's 64-byte limit", async () => {
+    const { sessionsCallback } = await import("../src/callback-data.js");
+    const longId = `ses_${"s".repeat(90)}`;
+    const data = sessionsCallback(longId);
+    expect(Buffer.byteLength(data, "utf8")).toBeLessThanOrEqual(64);
+
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls[0][6]).toEqual({ sessionId: longId });
+  });
+
+  test("without a session context the button still opens the repo list", async () => {
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "panel:sessions" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls).toEqual([[123, 0, undefined, undefined]]);
+  });
+
+  test("folder pagination keeps the group filter", async () => {
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: -100 }, message_id: 5, message_thread_id: 3 }, data: "sessions:page:1:group" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls).toEqual([[-100, 1, 5, 3, -100]]);
+  });
+});

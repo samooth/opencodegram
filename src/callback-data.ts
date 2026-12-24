@@ -56,3 +56,11 @@ export function resolveCallbackValue(prefix: string, value: string): string {
   const hit = refs.get(`${prefix}${token}`);
   return hit?.value ?? token;
 }
+
+/** Prefix for opening the sessions picker scoped to a session's repository. */
+export const SESSIONS_CALLBACK_PREFIX = "panel:sessions:";
+
+/** Callback data for a Sessions button: scoped to the session when known. */
+export function sessionsCallback(sessionId?: string): string {
+  return sessionId ? fitCallbackValue(SESSIONS_CALLBACK_PREFIX, sessionId) : "panel:sessions";
+}

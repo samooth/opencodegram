@@ -1,4 +1,5 @@
 import type { BotDeps, SendFn } from "./context.js";
+import { sessionsCallback } from "./callback-data.js";
 import type { ChatSession } from "./types.js";
 import { esc, sessionHeader } from "./util.js";
 import { logger } from "./logger.js";
@@ -18,7 +19,7 @@ async function reportPromptError(
   const isLimit = /limit|usage|quota|provider|subscribe|free/i.test(errMsg);
   const keyboard: Array<Array<{ text: string; callback_data: string }>> = [[
     { text: "🧠 Cambiar modelo", callback_data: `panel:ms:${s.sessionId}` },
-    { text: "📂 Sesiones", callback_data: "panel:sessions" },
+    { text: "📂 Sesiones", callback_data: sessionsCallback(s.sessionId) },
   ]];
   const opts = isLimit
     ? { ...deps.store.threadOptsFor(s), reply_markup: { inline_keyboard: keyboard } }

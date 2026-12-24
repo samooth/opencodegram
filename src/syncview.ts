@@ -1,4 +1,5 @@
 import { t, type Locale } from "./i18n.js";
+import { sessionsCallback } from "./callback-data.js";
 import type { ChatSession } from "./types.js";
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { clampText, esc, markdownToHtml, sessionHeader, shortSessionId } from "./util.js";
@@ -21,7 +22,7 @@ export function digestKeyboard(sessionId: string, loc: Locale = "es"): DigestKey
     ],
     [
       { text: t("models", loc), callback_data: `panel:ms:${sessionId}` },
-      { text: t("sessions", loc), callback_data: "panel:sessions" },
+      { text: t("sessions", loc), callback_data: sessionsCallback(sessionId) },
       { text: t("status", loc), callback_data: "panel:status" },
     ],
     [{ text: t("panel", loc), callback_data: "panel:home" }],
