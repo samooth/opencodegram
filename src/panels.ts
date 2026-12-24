@@ -2,7 +2,7 @@ import { RICH_MESSAGE_LIMIT } from "./constants.js";
 import { busPluginInstalled, isBusToolName } from "./busplugin.js";
 import { t, type Locale } from "./i18n.js";
 import { dtrace } from "./debuglog.js";
-import { fitCallbackValue } from "./callback-data.js";
+import { fitCallbackValue, folderCallbackToken } from "./callback-data.js";
 type SessionRow = { id?: string; title?: string; model?: { providerID?: string; id?: string }; location?: { directory?: string }; directory?: string };
 type CommandRow = { name?: string; description?: string };
 type ModelRow = { id?: string; modelID?: string; name?: string; providerID?: string; provider?: string; variants?: Array<{ id?: string } | string>; capabilities?: { input?: string[] } };
@@ -202,9 +202,6 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       reply_markup: { inline_keyboard: keyboard },
     });
   }
-  /** Two-level session picker state, keyed by the message being edited. */
-  const sessionViews = new Map<string, { folders: string[]; folder?: string; folderPage?: number; mode: string }>();
-
   async function showSessions(
     chatId: number,
     page = 0,
@@ -212,45 +209,21 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
     threadId?: number,
     filterChatId?: number,
     onlyRunning?: boolean,
-    _opts?: { folderIndex?: number; back?: boolean; userId?: number; sessionId?: string },
+    _opts?: { folderIndex?: number; folder?: string; back?: boolean; userId?: number; sessionId?: string },
   ): Promise<void> {
     const loc = localeOf(chatId);
     const pageSize = 8;
-    // Level 0 shows folder buttons (paginated); level 1 shows the sessions of
-    // the chosen folder. Everything lives in the SAME message, and tapping a
-    // session connects it right there (use: callback). When opened from a
-    // session card, level 1 starts in that session's repo and offers a button
-    // to fall back to every repo.
-    const viewKey = messageId !== undefined ? `${chatId}:${messageId}` : undefined;
-    let view = viewKey ? sessionViews.get(viewKey) : undefined;
-    let folderPage = Math.max(0, Math.trunc(page) || 0);
-    if (_opts?.back) {
-      folderPage = view?.folderPage ?? 0;
-      if (view) view.folder = undefined;
-    }
-    if (!view) view = { folders: [], mode: filterChatId !== undefined ? "group" : onlyRunning ? "running" : "all" };
-    if (viewKey) sessionViews.set(viewKey, view);
-    // Fresh messages get an id only after sendRichMessage: remember the view
-    // for that id too, so later clicks (folder, page, back) keep the state.
-    const rememberView = (sentId?: number) => {
-      if (sentId === undefined) return;
-      const key = `${chatId}:${sentId}`;
-      sessionViews.delete(key);
-      sessionViews.set(key, view);
-      while (sessionViews.size > 200) {
-        const oldest = sessionViews.keys().next().value;
-        if (oldest === undefined) break;
-        sessionViews.delete(oldest);
-      }
-    };
-
+    // The picker is stateless: mode, folder and page travel in the callback
+    // data (sessions:page / sessions:folder / sessions:fpage / sessions:back),
+    // so an old message keeps working after a restart and a folder index shift
+    // can never open the wrong repo. Level 0 is the paginated repo list;
+    // level 1 is the sessions of one repo. Opened from a session card, level 1
+    // starts in that session's repo and offers "all repos" to go back.
+    const mode = filterChatId !== undefined ? "group" : onlyRunning ? "running" : "all";
     const list = (await oc.listSessionsCached()) as SessionRow[];
+    const emptyKeyboard: InlineKeyboard = [[{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }]];
     if (!list.length) {
-      const sentId = await sendOrEditRich(chatId, messageId, "📂", {
-        ...threadOpts(threadId),
-        reply_markup: { inline_keyboard: [[{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }]] },
-      });
-      rememberView(sentId ?? messageId);
+      await sendOrEditRich(chatId, messageId, "📂", { ...threadOpts(threadId), reply_markup: { inline_keyboard: emptyKeyboard } });
       return;
     }
     // Filter by chat: a session belongs to every chat it was used from, so we
@@ -263,7 +236,6 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       if (delivery) out.add(delivery.chatId);
       return [...out];
     };
-    const mode = view.mode;
     const effectiveFilterChat = filterChatId ?? (mode === "group" ? chatId : undefined);
     const effectiveRunning = onlyRunning ?? mode === "running";
     let filtered = list;
@@ -277,11 +249,7 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       });
     }
     if (!filtered.length) {
-      const sentId = await sendOrEditRich(chatId, messageId, "📂", {
-        ...threadOpts(threadId),
-        reply_markup: { inline_keyboard: [[{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }]] },
-      });
-      rememberView(sentId ?? messageId);
+      await sendOrEditRich(chatId, messageId, "📂", { ...threadOpts(threadId), reply_markup: { inline_keyboard: emptyKeyboard } });
       return;
     }
     const directoryOf = (s: SessionRow): string => s.location?.directory ?? s.directory ?? "";
@@ -305,56 +273,58 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       latestByFolder.set(folder, Math.max(latestByFolder.get(folder) ?? 0, updatedOf(session)));
     }
     const folders = [...latestByFolder.keys()].sort((a, b) => (latestByFolder.get(b)! - latestByFolder.get(a)!) || a.localeCompare(b));
-    view.folders = folders;
-    if (_opts?.sessionId && !_opts.back) {
+
+    // Resolve the folder to open, if any: explicit folder (callback), then the
+    // session context (card -> its repo), then legacy folderIndex callers.
+    let folder: string | undefined;
+    if (_opts?.folder && folders.includes(_opts.folder)) folder = _opts.folder;
+    if (!folder && _opts?.sessionId && !_opts.back) {
       const wanted = _opts.sessionId;
       const contextRow = filtered.find((s) => String(s.id) === wanted) ?? list.find((s) => String(s.id) === wanted);
       const contextDir = contextRow ? directoryOf(contextRow) : (findSessionById?.(wanted)?.directory ?? "");
       const contextFolder = contextDir.split("/").filter(Boolean).pop();
-      view.folder = contextFolder && folders.includes(contextFolder) ? contextFolder : undefined;
+      if (contextFolder && folders.includes(contextFolder)) folder = contextFolder;
     }
-    if (_opts?.folderIndex !== undefined) view.folder = folders[_opts.folderIndex];
+    if (!folder && _opts?.folderIndex !== undefined) {
+      const candidate = folders[_opts.folderIndex];
+      if (candidate) folder = candidate;
+    }
 
     const statusIcon = (id: string) => {
       const st = getSessionStatus ? getSessionStatus(id) : undefined;
       return st === "busy" ? "🔴" : st === "retry" ? "🟡" : st === "idle" ? "🟢" : "⚪";
     };
-    const footer = (): Array<Array<{ text: string; callback_data: string }>> => [
-      [{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }],
-    ];
 
-    // Level 0: folder names only, paginated so many repos never overflow the keyboard.
-    if (!view.folder) {
+    // Level 0: repo names only, paginated so many repos never overflow the keyboard.
+    if (!folder) {
       const totalFolderPages = Math.max(1, Math.ceil(folders.length / pageSize));
-      const fp = Math.min(folderPage, totalFolderPages - 1);
-      view.folderPage = fp;
+      const fp = Math.min(Math.max(0, Math.trunc(page) || 0), totalFolderPages - 1);
       const start = fp * pageSize;
       const slice = folders.slice(start, start + pageSize);
-      const keyboard: InlineKeyboard = slice.map((folder, i) => [
-        { text: `📁 ${folder}`.slice(0, 64), callback_data: `sessions:folder:${start + i}` },
+      const keyboard: InlineKeyboard = slice.map((name) => [
+        { text: `📁 ${name}`.slice(0, 64), callback_data: `sessions:folder:${mode}:${folderCallbackToken(name)}` },
       ]);
       const nav: InlineButton[] = [];
       if (fp > 0) nav.push({ text: "◀", callback_data: `sessions:page:${fp - 1}:${mode}` });
       if (fp + 1 < totalFolderPages) nav.push({ text: "▶", callback_data: `sessions:page:${fp + 1}:${mode}` });
       if (nav.length) keyboard.push(nav);
-      keyboard.push(...footer());
-      const sentId = await sendOrEditRich(chatId, messageId, "📂", {
+      keyboard.push([{ text: t("newButton", loc), callback_data: "panel:new" }, { text: t("panel", loc), callback_data: "panel:home" }]);
+      await sendOrEditRich(chatId, messageId, "📂", {
         ...threadOpts(threadId),
         reply_markup: { inline_keyboard: keyboard },
       });
-      rememberView(sentId ?? messageId);
       return;
     }
 
     // Level 1: sessions of that folder, still in the same message.
-    const inFolder = filtered.filter((s) => folderOf(s) === view.folder);
+    const inFolder = filtered.filter((s) => folderOf(s) === folder);
     if (!inFolder.length) {
-      view.folder = undefined;
-      await showSessions(chatId, 0, messageId, threadId, filterChatId, onlyRunning, _opts);
+      await showSessions(chatId, 0, messageId, threadId, filterChatId, onlyRunning, { ..._opts, folder: undefined, sessionId: undefined });
       return;
     }
+    const token = folderCallbackToken(folder);
     const total = inFolder.length;
-    const start = page * pageSize;
+    const start = Math.max(0, Math.trunc(page) || 0) * pageSize;
     const slice = inFolder.slice(start, start + pageSize);
     const activeId = getActiveSession(chatId, threadId)?.sessionId;
     const keyboard: InlineKeyboard = slice.map((s: SessionRow) => {
@@ -365,10 +335,11 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       return [{ text: label, callback_data: `use:${s.id ?? ""}` }];
     });
     const nav: InlineButton[] = [];
-    if (page > 0) nav.push({ text: "◀", callback_data: `sessions:page:${page - 1}:${mode}` });
-    if (start + pageSize < total) nav.push({ text: "▶", callback_data: `sessions:page:${page + 1}:${mode}` });
+    const currentPage = Math.max(0, Math.trunc(page) || 0);
+    if (currentPage > 0) nav.push({ text: "◀", callback_data: `sessions:fpage:${currentPage - 1}:${mode}:${token}` });
+    if (start + pageSize < total) nav.push({ text: "▶", callback_data: `sessions:fpage:${currentPage + 1}:${mode}:${token}` });
     if (nav.length) keyboard.push(nav);
-    keyboard.push([{ text: t("allRepos", loc), callback_data: "sessions:back" }]);
+    keyboard.push([{ text: t("allRepos", loc), callback_data: `sessions:back:${mode}` }]);
     // "Nueva" inside a repo folder creates the session THERE. The generic
     // panel:new picker only lists REPOS_DIRECTORY, which need not contain the
     // repo this folder came from (and paginates it away).
@@ -377,11 +348,10 @@ export function createPanels({ tg, oc, config, getActiveSession, getActiveSessio
       ? { text: t("newButton", loc), callback_data: `sessions:new:${fitCallbackValue("snew:", folderDirectory)}` }
       : { text: t("newButton", loc), callback_data: "panel:new" };
     keyboard.push([newButton, { text: t("panel", loc), callback_data: "panel:home" }]);
-    const sentId = await sendOrEditRich(chatId, messageId, `📁 <b>${esc(view.folder)}</b>`, {
+    await sendOrEditRich(chatId, messageId, `📁 <b>${esc(folder)}</b>`, {
       ...threadOpts(threadId),
       reply_markup: { inline_keyboard: keyboard },
     });
-    rememberView(sentId ?? messageId);
   }
 
   async function showCommands(chatId: number, threadId?: number): Promise<void> {

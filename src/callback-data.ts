@@ -64,3 +64,15 @@ export const SESSIONS_CALLBACK_PREFIX = "panel:sessions:";
 export function sessionsCallback(sessionId?: string): string {
   return sessionId ? fitCallbackValue(SESSIONS_CALLBACK_PREFIX, sessionId) : "panel:sessions";
 }
+
+/** Prefix used to stash folder (repo) names too long for a callback. */
+export const SESSION_FOLDER_TOKEN = "sf:";
+
+export function folderCallbackToken(folder: string): string {
+  return fitCallbackValue(SESSION_FOLDER_TOKEN, folder);
+}
+
+export function resolveFolderCallbackToken(token: string): string {
+  const bare = token.startsWith(SESSION_FOLDER_TOKEN) ? token.slice(SESSION_FOLDER_TOKEN.length) : token;
+  return resolveCallbackValue(SESSION_FOLDER_TOKEN, bare);
+}

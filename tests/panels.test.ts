@@ -5,6 +5,7 @@ import { createPanels } from "../src/panels.js";
 import { settingsKeyboard, DEFAULT_SETTINGS } from "../src/settings.js";
 import { renderStatsPanel } from "../src/stats.js";
 import { SessionStore } from "../src/store.js";
+import { folderCallbackToken, resolveFolderCallbackToken } from "../src/callback-data.js";
 
 const TEST_ROOT = "/tmp/opencode";
 
@@ -158,14 +159,14 @@ describe("sessions folder pagination", () => {
     folderButtons = keyboard.flat().filter((b: any) => String(b.callback_data).startsWith("sessions:folder:"));
     expect(folderButtons).toHaveLength(8);
     expect(folderButtons[0].text).toBe("📁 repo-08");
-    expect(folderButtons[0].callback_data).toBe("sessions:folder:8");
+    expect(folderButtons[0].callback_data).toBe(`sessions:folder:all:${folderCallbackToken("repo-08")}`);
     expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:0:all")).toBe(true);
     expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:2:all")).toBe(true);
     await panels.showSessions(123, 2);
     keyboard = markupOf(sent[2]).inline_keyboard;
     folderButtons = keyboard.flat().filter((b: any) => String(b.callback_data).startsWith("sessions:folder:"));
     expect(folderButtons).toHaveLength(4);
-    expect(folderButtons[3].callback_data).toBe("sessions:folder:19");
+    expect(folderButtons[3].callback_data).toBe(`sessions:folder:all:${folderCallbackToken("repo-19")}`);
     expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:page:3:all")).toBe(false);
     // A folder on page 2 still opens with its global index.
     await panels.showSessions(123, 0, 5, undefined, undefined, undefined, { folderIndex: 8 });
@@ -192,13 +193,13 @@ describe("sessions opened from a session card", () => {
     expect(String(html)).toContain("beta");
     const useIds = keyboard.flat().map((b: any) => b.callback_data).filter((d: string) => typeof d === "string" && d.startsWith("use:")).sort();
     expect(useIds).toEqual(["use:ses_b1", "use:ses_b2"]);
-    const all = keyboard.flat().find((b: any) => b.callback_data === "sessions:back");
+    const all = keyboard.flat().find((b: any) => b.callback_data === "sessions:back:all");
     expect(all?.text).toBe("📁 Todos los repos");
     // "Todos los repos" returns to the paginated repo list.
     await panels.showSessions(123, 0, 5, undefined, undefined, undefined, { sessionId: "ses_b1" });
     await panels.showSessions(123, 0, 5, undefined, undefined, undefined, { back: true });
     const backKeyboard = markupOf(sent[sent.length - 1]).inline_keyboard;
-    expect(backKeyboard.flat().some((b: any) => b.callback_data === "sessions:folder:0")).toBe(true);
+    expect(backKeyboard.flat().some((b: any) => String(b.callback_data).startsWith("sessions:folder:all:"))).toBe(true);
   });
 
   test("paging inside the repo opened from a session keeps the folder", async () => {
@@ -210,8 +211,13 @@ describe("sessions opened from a session card", () => {
     }));
     const { panels, sent } = makeDeps(sessions);
     await panels.showSessions(123, 0, undefined, undefined, undefined, undefined, { sessionId: "ses_b0" });
-    // The fresh message returned message_id 1; paging it must stay in beta.
-    await panels.showSessions(123, 1, 1);
+    // The nav buttons carry the folder and mode, so paging needs no memory.
+    const firstKeyboard = (sent[sent.length - 1].length > 3 ? sent[sent.length - 1][3] : sent[sent.length - 1][2]).reply_markup.inline_keyboard;
+    const next = firstKeyboard.flat().find((b: any) => String(b.callback_data).startsWith("sessions:fpage:1:"));
+    expect(next).toBeDefined();
+    const token = String(next.callback_data).split(":").slice(4).join(":");
+    expect(resolveFolderCallbackToken(token)).toBe("beta");
+    await panels.showSessions(123, 1, 1, undefined, undefined, undefined, { folder: "beta" });
     const edit = sent.find((a) => a[1] === 1) ?? sent[sent.length - 1];
     const keyboard = (edit.length > 3 ? edit[3] : edit[2]).reply_markup.inline_keyboard;
     const useIds = keyboard.flat().map((b: any) => b.callback_data).filter((d: string) => typeof d === "string" && d.startsWith("use:"));
@@ -224,7 +230,7 @@ describe("sessions opened from a session card", () => {
     const { panels, sent } = makeDeps(sessions);
     await panels.showSessions(123, 0, undefined, undefined, undefined, undefined, { sessionId: "ses_missing" });
     const keyboard = sent[sent.length - 1][2].reply_markup.inline_keyboard;
-    expect(keyboard.flat().some((b: any) => b.callback_data === "sessions:folder:0")).toBe(true);
+    expect(keyboard.flat().some((b: any) => String(b.callback_data).startsWith("sessions:folder:all:"))).toBe(true);
   });
 });
 

@@ -1,5 +1,5 @@
 import { RICH_MESSAGE_LIMIT } from "./constants.js";
-import { fitCallbackValue, resolveCallbackValue, SESSIONS_CALLBACK_PREFIX, sessionsCallback } from "./callback-data.js";
+import { fitCallbackValue, resolveCallbackValue, resolveFolderCallbackToken, SESSIONS_CALLBACK_PREFIX, sessionsCallback } from "./callback-data.js";
 import { isDangerousCommand, isChatAdminCommand } from "./dangerous.js";
 import { t } from "./i18n.js";
 import { handleCommand } from "./commands.js";
@@ -939,15 +939,37 @@ async function handlePanel(deps: BotDeps, cq: TelegramCallbackQuery, chatId: num
 }
 
 async function handleSessions(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, threadId: number | undefined, messageId: number | undefined, data: string) {
-  const folderMatch = data.match(/^sessions:folder:(\d+)$/);
-  if (folderMatch) {
-    await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, undefined, undefined, { folderIndex: Number(folderMatch[1]) });
+  const answer = () => deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+  // mode -> the filter args showSessions expects, so the fresh message stores
+  // the same mode in its buttons.
+  const modeArgs = (mode: string): [number | undefined, boolean | undefined] =>
+    mode === "group" ? [chatId, undefined] : mode === "running" ? [undefined, true] : [undefined, undefined];
+  // Legacy (pre-stateless) folder callback by index.
+  const legacyFolderMatch = data.match(/^sessions:folder:(\d+)$/);
+  if (legacyFolderMatch) {
+    await answer();
+    await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, undefined, undefined, { folderIndex: Number(legacyFolderMatch[1]) });
     return;
   }
-  if (data === "sessions:back") {
-    await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, undefined, undefined, { back: true });
+  const folderMatch = data.match(/^sessions:folder:(all|running|group):(.+)$/);
+  if (folderMatch) {
+    await answer();
+    const [filter, busy] = modeArgs(folderMatch[1]);
+    await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, filter, busy, { folder: resolveFolderCallbackToken(folderMatch[2]) });
+    return;
+  }
+  const fpageMatch = data.match(/^sessions:fpage:(\d+):(all|running|group):(.+)$/);
+  if (fpageMatch) {
+    await answer();
+    const [filter, busy] = modeArgs(fpageMatch[2]);
+    await deps.panels.showSessions(chatId, parseInt(fpageMatch[1], 10), cq.message?.message_id, threadId, filter, busy, { folder: resolveFolderCallbackToken(fpageMatch[3]) });
+    return;
+  }
+  const backMatch = data.match(/^sessions:back(?::(all|running|group))?$/);
+  if (backMatch) {
+    await answer();
+    const [filter, busy] = modeArgs(backMatch[1] ?? "all");
+    await deps.panels.showSessions(chatId, 0, cq.message?.message_id, threadId, filter, busy, { back: true });
     return;
   }
   const newMatch = data.match(/^sessions:new:(.+)$/);
@@ -966,10 +988,9 @@ async function handleSessions(deps: BotDeps, cq: TelegramCallbackQuery, chatId: 
   if (pageMatch) {
     const page = parseInt(pageMatch[1], 10);
     const mode = pageMatch[2] ?? "all";
-    await deps.tg.answerCallbackQuery(cq.id).catch((err) => console.warn("[callbacks]", err?.message ?? err));
-    if (mode === "running") await deps.panels.showSessions(chatId, page, cq.message?.message_id, threadId, undefined, true);
-    else if (mode === "group") await deps.panels.showSessions(chatId, page, cq.message?.message_id, threadId, chatId);
-    else await deps.panels.showSessions(chatId, page, cq.message?.message_id, threadId);
+    await answer();
+    const [filter, busy] = modeArgs(mode);
+    await deps.panels.showSessions(chatId, page, cq.message?.message_id, threadId, filter, busy);
     return;
   }
 }

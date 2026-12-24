@@ -1156,6 +1156,52 @@ describe("sessions callbacks", () => {
     expect(calls).toEqual([[123, 0, undefined, undefined]]);
   });
 
+  test("folder callbacks carry the folder name and mode, not a shifting index", async () => {
+    const { folderCallbackToken } = await import("../src/callback-data.js");
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = {
+      id: "1", from: { id: 1 }, message: { chat: { id: -100 }, message_id: 5, message_thread_id: 3 },
+      data: `sessions:folder:group:${folderCallbackToken("proyecto-beta")}`,
+    } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls).toEqual([[-100, 0, 5, 3, -100, undefined, { folder: "proyecto-beta" }]]);
+  });
+
+  test("paging a folder keeps its name and mode", async () => {
+    const { folderCallbackToken } = await import("../src/callback-data.js");
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = {
+      id: "1", from: { id: 1 }, message: { chat: { id: -100 }, message_id: 5, message_thread_id: 3 },
+      data: `sessions:fpage:2:running:${folderCallbackToken("proyecto-beta")}`,
+    } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls).toEqual([[-100, 2, 5, 3, undefined, true, { folder: "proyecto-beta" }]]);
+  });
+
+  test("a long folder name still fits Telegram's callback limit", async () => {
+    const { folderCallbackToken } = await import("../src/callback-data.js");
+    const longName = `repo-${"z".repeat(90)}`;
+    const token = folderCallbackToken(longName);
+    const data = `sessions:folder:all:${token}`;
+    expect(Buffer.byteLength(data, "utf8")).toBeLessThanOrEqual(64);
+    const deps = makeDeps();
+    const calls: unknown[][] = [];
+    deps.panels.showSessions = async (...args: unknown[]) => { calls.push(args); };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(calls[0][6]).toEqual({ folder: longName });
+  });
+
   test("folder pagination keeps the group filter", async () => {
     const deps = makeDeps();
     const calls: unknown[][] = [];
