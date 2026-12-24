@@ -5,7 +5,7 @@ services:
       dockerfile: ${OPENCODE_DOCKERFILE:-Dockerfile.opencode}
       target: ${OPENCODE_TARGET:-minimal}
       args:
-        OPENCODE_VERSION: "2.6.6"
+        OPENCODE_VERSION: "2.6.7"
         ENABLE_BROWSE: "${ENABLE_BROWSE:-0}"
         ZIG_VERSION: "${ZIG_VERSION:-0.16.0}"
         ZLS_VERSION: "${ZLS_VERSION:-0.16.0}"

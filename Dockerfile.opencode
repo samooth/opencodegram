@@ -10,7 +10,7 @@
 # remains the default.
 FROM node:26-slim AS base
 
-ARG OPENCODE_VERSION=2.6.6
+ARG OPENCODE_VERSION=2.6.7
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \

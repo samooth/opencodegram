@@ -6,7 +6,7 @@
 #   IMAGE=ghcr.io/samooth/opencodegram-opencode docker buildx bake -f docker-bake.hcl --push minimal
 #   IMAGE=ghcr.io/samooth/opencodegram-opencode docker buildx bake -f docker-bake.hcl --push all
 
-variable "OPENCODE_VERSION" { default = "2.6.6" }
+variable "OPENCODE_VERSION" { default = "2.6.7" }
 variable "ZIG_VERSION" { default = "0.16.0" }
 variable "ZLS_VERSION" { default = "0.16.0" }
 variable "GO_VERSION" { default = "1.25.6" }
