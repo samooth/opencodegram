@@ -119,7 +119,11 @@ jq --arg kw "$keyword" '
 
 count=$(jq 'length' "$tmp/matches.json")
 if [[ "$count" -eq 0 ]]; then
-  echo "No sessions match the model keyword: $keyword" >&2
+  if [[ "$json" -eq 1 ]]; then
+    echo '[]'
+  else
+    echo "No sessions match the model keyword: $keyword" >&2
+  fi
   exit 0
 fi
 
