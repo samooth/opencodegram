@@ -8,7 +8,9 @@
 
 variable "OPENCODE_VERSION" { default = "2.6.7" }
 variable "ZIG_VERSION" { default = "0.16.0" }
+variable "ZIG_VERSION_ALT" { default = "0.17.0" }
 variable "ZLS_VERSION" { default = "0.16.0" }
+variable "ZLS_VERSION_ALT" { default = "0.17.0" }
 variable "GO_VERSION" { default = "1.25.6" }
 variable "RUST_VERSION" { default = "1.100.1" }
 variable "ENABLE_BROWSE" { default = "0" }
@@ -27,7 +29,9 @@ target "_common" {
   args = {
     OPENCODE_VERSION = OPENCODE_VERSION
     ZIG_VERSION = ZIG_VERSION
+    ZIG_VERSION_ALT = ZIG_VERSION_ALT
     ZLS_VERSION = ZLS_VERSION
+    ZLS_VERSION_ALT = ZLS_VERSION_ALT
     GO_VERSION = GO_VERSION
     RUST_VERSION = RUST_VERSION
     ENABLE_BROWSE = ENABLE_BROWSE

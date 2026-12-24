@@ -118,8 +118,13 @@ RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
 # ---------------------------------------------------------------------------
 FROM base AS zig
 
+# Primary toolchain (`zig`, `zls`) plus a second Zig/ZLS version under
+# `zig-<version>` / `zls-<version>`, so users can pin a different language
+# version without rebuilding. Both installs are kept under /opt.
 ARG ZIG_VERSION=0.16.0
+ARG ZIG_VERSION_ALT=0.17.0
 ARG ZLS_VERSION=0.16.0
+ARG ZLS_VERSION_ALT=0.17.0
 ARG TARGETARCH
 
 RUN set -eux; \
@@ -128,15 +133,32 @@ RUN set -eux; \
       arm64) zig_arch=aarch64; zls_arch=aarch64 ;; \
       *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${zig_arch}-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz; \
-    mkdir -p /opt/zig; \
-    tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1; \
-    ln -sf /opt/zig/zig /usr/local/bin/zig; \
-    curl -fsSL "https://builds.zigtools.org/zls-${zls_arch}-linux-${ZLS_VERSION}.tar.xz" -o /tmp/zls.tar.xz; \
-    tar -xJf /tmp/zls.tar.xz -C /usr/local/bin zls; \
-    rm -f /tmp/zig.tar.xz /tmp/zls.tar.xz; \
+    install_zig() { \
+      version="$1"; \
+      curl -fsSL "https://ziglang.org/download/${version}/zig-${zig_arch}-linux-${version}.tar.xz" -o /tmp/zig.tar.xz; \
+      mkdir -p "/opt/zig/${version}"; \
+      tar -xJf /tmp/zig.tar.xz -C "/opt/zig/${version}" --strip-components=1; \
+      rm -f /tmp/zig.tar.xz; \
+    }; \
+    install_zig "${ZIG_VERSION}"; \
+    install_zig "${ZIG_VERSION_ALT}"; \
+    ln -sf "/opt/zig/${ZIG_VERSION}/zig" /usr/local/bin/zig; \
+    ln -sf "/opt/zig/${ZIG_VERSION_ALT}/zig" "/usr/local/bin/zig-${ZIG_VERSION_ALT}"; \
+    install_zls() { \
+      version="$1"; \
+      curl -fsSL "https://builds.zigtools.org/zls-${zls_arch}-linux-${version}.tar.xz" -o /tmp/zls.tar.xz; \
+      mkdir -p "/opt/zls/${version}"; \
+      tar -xJf /tmp/zls.tar.xz -C "/opt/zls/${version}" zls; \
+      rm -f /tmp/zls.tar.xz; \
+    }; \
+    install_zls "${ZLS_VERSION}"; \
+    install_zls "${ZLS_VERSION_ALT}"; \
+    ln -sf "/opt/zls/${ZLS_VERSION}/zls" /usr/local/bin/zls; \
+    ln -sf "/opt/zls/${ZLS_VERSION_ALT}/zls" "/usr/local/bin/zls-${ZLS_VERSION_ALT}"; \
     zig version; \
-    zls --version || true
+    "/usr/local/bin/zig-${ZIG_VERSION_ALT}" version; \
+    zls --version || true; \
+    "/usr/local/bin/zls-${ZLS_VERSION_ALT}" --version || true
 
 ENV ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache \
     ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-cache
@@ -215,7 +237,7 @@ RUN set -eux; \
 FROM webdev AS full
 
 COPY --from=zig /opt/zig /opt/zig
-COPY --from=zig /usr/local/bin/zls /usr/local/bin/zls
+COPY --from=zig /opt/zls /opt/zls
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=go /usr/local/bin/gopls /usr/local/bin/gopls
 COPY --from=go /usr/local/bin/dlv /usr/local/bin/dlv
@@ -223,9 +245,17 @@ COPY --from=go /usr/local/bin/golangci-lint /usr/local/bin/golangci-lint
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 
-RUN ln -sf /opt/zig/zig /usr/local/bin/zig \
-    && ln -sf /usr/local/go/bin/go /usr/local/bin/go \
-    && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+ARG ZIG_VERSION=0.16.0
+ARG ZIG_VERSION_ALT=0.17.0
+ARG ZLS_VERSION=0.16.0
+ARG ZLS_VERSION_ALT=0.17.0
+RUN set -eux; \
+    ln -sf "/opt/zig/${ZIG_VERSION}/zig" /usr/local/bin/zig; \
+    ln -sf "/opt/zig/${ZIG_VERSION_ALT}/zig" "/usr/local/bin/zig-${ZIG_VERSION_ALT}"; \
+    ln -sf "/opt/zls/${ZLS_VERSION}/zls" /usr/local/bin/zls; \
+    ln -sf "/opt/zls/${ZLS_VERSION_ALT}/zls" "/usr/local/bin/zls-${ZLS_VERSION_ALT}"; \
+    zig version; \
+    "/usr/local/bin/zig-${ZIG_VERSION_ALT}" version
 
 ENV ENABLE_PLAYWRIGHT=1 \
     ENABLE_BROWSE=1 \

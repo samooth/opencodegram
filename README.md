@@ -96,7 +96,7 @@ flavor with its `$VERSION` (kept in sync with `package.json`); in
 | --- | --- | --- |
 | `minimal` | none | **Default**. Full coding base + PDF tools; no Playwright, Zig, Go, Rust. |
 | `webdev` | Playwright MCP + headless Chromium; optional Browse | `ENABLE_PLAYWRIGHT=0` disables MCP at runtime. `ENABLE_BROWSE=1` builds + enables Browse; rebuild to add it. |
-| `zig` | `zig`, `zls` (`ZIG_VERSION`, `ZLS_VERSION`) | Pinned Zig flavor; no browser. |
+| `zig` | `zig`, `zls` plus `zig-<ZIG_VERSION_ALT>`, `zls-<ZLS_VERSION_ALT>` (`ZIG_VERSION`, `ZIG_VERSION_ALT`, `ZLS_VERSION`, `ZLS_VERSION_ALT`) | Pinned Zig flavor, no browser; default 0.16.0 primary with 0.17.0 also installed. |
 | `go` | `go`, `gopls`, `dlv`, `golangci-lint` (`GO_VERSION`) | Pinned Go flavor; no browser. |
 | `rust` | `rustc`, `cargo`, `rustfmt`, `clippy`, `rust-analyzer` (`RUST_VERSION`) | Pinned Rust flavor; no browser. |
 | `full` | `webdev` + `zig` + `go` + `rust` + Browse/Playwright | Kitchen-sink image; larger build/disk. |

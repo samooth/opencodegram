@@ -164,7 +164,7 @@ Main modules:
 
 `Dockerfile.opencode` shares one `base`; targets are `minimal` (default,
 `latest=minimal`, full coding base + PDF), `webdev` (Playwright + Chromium +
-optional Browse), `zig` (Zig + ZLS), `go`, `rust`, `full`. `docker-bake.hcl`
+optional Browse), `zig` (Zig + ZLS; 0.16.0 primary and 0.17.0 available as `zig-0.17.0`/`zls-0.17.0`), `go`, `rust`, `full`. `docker-bake.hcl`
 publishes `minimal`/`latest`, `webdev`, `zig`, `go`, `rust`, `full`. Release
 images are public on GHCR since v0.8.2: `ghcr.io/samooth/opencodegram` (bot,
 root `Dockerfile`) and `ghcr.io/samooth/opencodegram-opencode` (bake flavors,
