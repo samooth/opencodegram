@@ -252,7 +252,10 @@ export async function showSessionPicker(
     rows.push(nav);
   }
   const pickerLoc = deps.settings?.get?.(chatId)?.locale === "en" ? "en" : "es";
-  rows.push([{ text: t("newButton", pickerLoc), callback_data: "panel:new" }, { text: t("sessions", pickerLoc), callback_data: "panel:sessions" }]);
+  // The Sessions shortcut follows the tab's active session when there is one,
+  // so it opens that session's repo instead of the global repo list.
+  const activeSessionId = store.getActiveSession(chatId, threadId)?.sessionId;
+  rows.push([{ text: t("newButton", pickerLoc), callback_data: "panel:new" }, { text: t("sessions", pickerLoc), callback_data: sessionsCallback(activeSessionId) }]);
 
   await tg.sendRichMessage(
     chatId,

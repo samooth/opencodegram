@@ -62,6 +62,35 @@ describe("session picker", () => {
     expect(apiCalls).toBe(1);
   });
 
+  test("the Sessions button opens the repo of the active session", async () => {
+    const store = new SessionStore(join(root, "data"));
+    const chatId = -100;
+    store.activeSessionByRoute.set(`${chatId}:1`, "ses_a");
+    store.activeSessionByRoute.set(`${chatId}:2`, "ses_b");
+    store.sessionsById.set("ses_a", { sessionId: "ses_a", directory: "/repos/alpha", topicTitle: "a" } as any);
+    store.sessionsById.set("ses_b", { sessionId: "ses_b", directory: "/repos/beta", topicTitle: "b" } as any);
+    store.threadBySession.set("ses_a", 1);
+    const { deps, sent } = makeDeps(store);
+
+    await showSessionPicker(deps, chatId, 1, 0);
+
+    const btn = sent[0][2].reply_markup.inline_keyboard.flat().find((b: any) => b.callback_data?.startsWith("panel:sessions"));
+    expect(btn?.callback_data).toBe("panel:sessions:ses_a");
+  });
+
+  test("the Sessions button falls back to the global list without an active session", async () => {
+    const store = new SessionStore(join(root, "data"));
+    const chatId = -100;
+    store.activeSessionByRoute.set(`${chatId}:1`, "ses_a");
+    store.sessionsById.set("ses_a", { sessionId: "ses_a", directory: "/repos/alpha", topicTitle: "a" } as any);
+    const { deps, sent } = makeDeps(store);
+
+    await showSessionPicker(deps, chatId, 7, 0);
+
+    const btn = sent[0][2].reply_markup.inline_keyboard.flat().find((b: any) => b.callback_data?.startsWith("panel:sessions"));
+    expect(btn?.callback_data).toBe("panel:sessions");
+  });
+
   test("shows a message when there are no sessions", async () => {
     const store = new SessionStore(join(root, "data"));
     const { deps, sent } = makeDeps(store);
