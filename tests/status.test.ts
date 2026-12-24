@@ -1084,3 +1084,62 @@ describe("shell entries are not duplicated", () => {
     expect(top.match(/Shell \(1\)/g)?.length).toBe(1);
   });
 });
+
+describe("per-session collapse in startStatus", () => {
+  test("saved session overrides win over chat defaults, others still follow settings", async () => {
+    const store = {
+      lastPromptBySession: new Map(),
+      getTodos: () => [],
+      getTranscript: () => [],
+      getSessionCollapse: (id: string) => id === "ses_x" ? { activityExpanded: false, reasoningCollapsed: false } : undefined,
+    } as any;
+    const status = createStatusManager({
+      tg: { editRichMessage: async () => ({ message_id: 1 }), sendRichMessage: async () => ({ message_id: 2 }) } as any,
+      threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, toolsExpanded: true, thinkingExpanded: false }) as any,
+      pendingEdits: new Map(),
+      rememberCot: () => {},
+      rememberStatusMessage: () => {},
+      forgetStatusMessage: () => {},
+      store,
+    } as any);
+    const s = makeSession();
+    await status.startStatus(7, s);
+    expect(s.activityExpanded).toBe(false);
+    expect(s.reasoningCollapsed).toBe(false);
+    // Not overridden: still derived from the chat settings.
+    expect(s.reasoningDoneCollapsed).toBe(true);
+    expect(s.shellCollapsed).toBe(true);
+  });
+
+  test("overrides survive beginTurn resetting the collapse flags", async () => {
+    const store = {
+      lastPromptBySession: new Map(),
+      getTodos: () => [],
+      getTranscript: () => [],
+      getSessionCollapse: () => ({ reasoningCollapsed: false, activityExpanded: false }),
+      beginTurn: (cs: any) => { cs.reasoningCollapsed = true; cs.activityExpanded = true; return 1; },
+      rememberStatusMessage: () => {},
+    } as any;
+    const transcript = {
+      awaitDrain: async () => {},
+      refloat: async () => {},
+      publish: async () => {},
+    } as any;
+    const status = createStatusManager({
+      tg: { editRichMessage: async () => ({ message_id: 1 }), sendRichMessage: async () => ({ message_id: 2 }) } as any,
+      threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, toolsExpanded: true, thinkingExpanded: false }) as any,
+      pendingEdits: new Map(),
+      rememberCot: () => {},
+      rememberStatusMessage: () => {},
+      forgetStatusMessage: () => {},
+      store,
+      transcript,
+    } as any);
+    const s = makeSession();
+    await status.startStatus(7, s);
+    expect(s.reasoningCollapsed).toBe(false);
+    expect(s.activityExpanded).toBe(false);
+  });
+});

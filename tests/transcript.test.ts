@@ -573,6 +573,27 @@ describe("transcript manager", () => {
     expect(picker.flat().some((b) => b.callback_data === `tpick:close:${s.sessionId}`)).toBe(true);
   });
 
+  test("the page picker stays under Telegram's limits with more than 56 pages", () => {
+    const { transcript } = makeHarness();
+    const s = makeSession();
+    const total = 120;
+    const picker = transcript.pagePickerKeyboard(s, total);
+    const flat = picker.flat();
+    // Telegram allows at most 100 inline buttons per keyboard.
+    expect(flat.length).toBeLessThanOrEqual(100);
+    expect(picker.length).toBeLessThanOrEqual(10);
+    const pageButtons = flat.filter((b) => b.callback_data.startsWith("tpagep:"));
+    const targets = pageButtons.map((b) => parseInt(b.callback_data.split(":").pop()!, 10));
+    // First 55 pages plus the last one; intermediate pages collapse instead of
+    // producing an unusable keyboard.
+    expect(pageButtons.length).toBeLessThanOrEqual(58);
+    expect(targets).toContain(0);
+    expect(targets).toContain(54);
+    expect(targets).toContain(total - 1);
+    expect(targets.some((p) => p >= 55 && p < total - 1)).toBe(false);
+    expect(flat.some((b) => b.callback_data === `tpick:close:${s.sessionId}`)).toBe(true);
+  });
+
   test("exportTranscriptHtml includes every block escaped", async () => {
     const { store, transcript } = makeHarness();
     const s = makeSession();

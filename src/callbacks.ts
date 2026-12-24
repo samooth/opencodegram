@@ -13,6 +13,7 @@ import * as mcp from "./mcp.js";
 import {
   CARD_PRESETS,
   collapseFlagsFor,
+  collapseFlagsOf,
   isSettingsKey,
   labelFor,
   nextCycleValue,
@@ -458,8 +459,18 @@ function refreshActiveCard(
 ): void {
   const active = deps.store.getActiveSession(chatId, threadId);
   if (!active) return;
-  if (key && COLLAPSE_SETTINGS_KEYS.has(key)) Object.assign(active, collapseFlagsFor(settings));
+  if (key && COLLAPSE_SETTINGS_KEYS.has(key)) {
+    // An explicit settings change is a deliberate reset of the global default:
+    // drop this session's manual override so the new profile takes effect.
+    deps.store.clearSessionCollapse?.(active.sessionId);
+    Object.assign(active, collapseFlagsFor(settings));
+  }
   void deps.status.publishCard(chatId, active).catch((err) => console.warn("[callbacks]", err?.message ?? err));
+}
+
+/** Remember a manual collapse/expand toggle for this session only. */
+function rememberSessionCollapse(deps: BotDeps, s: ChatSession): void {
+  deps.store.setSessionCollapse?.(s.sessionId, collapseFlagsOf(s));
 }
 
 /** Advance a cycle setting to its next value, announce it and repaint the panel. */
@@ -1066,6 +1077,7 @@ async function handleBlockToggle(deps: BotDeps, cq: TelegramCallbackQuery, chatI
     if (k === "reasoning") s.reasoningDoneCollapsed = !s.reasoningDoneCollapsed;
     else if (k === "thoughts") s.thoughtsDoneCollapsed = !s.thoughtsDoneCollapsed;
     else s.shellDoneCollapsed = !s.shellDoneCollapsed;
+    rememberSessionCollapse(deps, s);
     await deps.status.publishCard(chatId, s).catch(() => {});
     return;
   }
@@ -1080,6 +1092,7 @@ async function handleBlockToggle(deps: BotDeps, cq: TelegramCallbackQuery, chatI
   else if (block === "answer") s.answerCollapsed = !s.answerCollapsed;
   else if (block === "edits") s.editsCollapsed = !s.editsCollapsed;
   else s.shellCollapsed = !s.shellCollapsed;
+  if (block === "reasoning" || block === "thoughts" || block === "shell") rememberSessionCollapse(deps, s);
   const refresh = s.statusFinished ? deps.status.publishCard(chatId, s) : deps.status.updateStatus(chatId, s, true);
   await refresh.catch((err) => console.warn("[callbacks]", err?.message ?? err));
 }
@@ -1130,6 +1143,7 @@ async function handleActivityToggle(deps: BotDeps, cq: TelegramCallbackQuery, ch
   const s = deps.store.findSessionById(m[1]);
   if (!s) return;
   s.activityExpanded = !s.activityExpanded;
+  rememberSessionCollapse(deps, s);
   // updateStatus bails out on finished cards; publishCard works in both states.
   const refresh = s.statusFinished ? deps.status.publishCard(chatId, s) : deps.status.updateStatus(chatId, s, true);
   await refresh.catch((err) => console.warn("[callbacks]", err?.message ?? err));

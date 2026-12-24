@@ -1071,3 +1071,48 @@ describe("settings repaint the card", () => {
     expect(published).toBe(1);
   });
 });
+
+describe("per-session collapse preferences", () => {
+  test("toggling a card section remembers the choice for that session", async () => {
+    const deps = makeDeps();
+    const s = { sessionId: "ses_shell", statusFinished: true, shellCollapsed: false, shellDoneCollapsed: false } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.status.publishCard = async () => {};
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "block:shell:ses_shell" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(s.shellCollapsed).toBe(true);
+    expect(deps.store.getSessionCollapse("ses_shell")?.shellCollapsed).toBe(true);
+  });
+
+  test("the activity toggle is also remembered per session", async () => {
+    const deps = makeDeps();
+    const s = { sessionId: "ses_act", activityExpanded: false } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.status.updateStatus = async () => {};
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "activity:ses_act" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(s.activityExpanded).toBe(true);
+    expect(deps.store.getSessionCollapse("ses_act")?.activityExpanded).toBe(true);
+  });
+
+  test("changing a collapse setting clears the active session override", async () => {
+    const deps = makeDeps();
+    const { SettingsStore } = await import("../src/settings.js");
+    deps.settings = new SettingsStore(join(root, "data"));
+    const s = { sessionId: "ses_reset", statusFinished: true, reasoningCollapsed: false, reasoningDoneCollapsed: false } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    deps.store.rememberActiveRoute(123, undefined, s.sessionId);
+    deps.store.setSessionCollapse(s.sessionId, { reasoningCollapsed: false, reasoningDoneCollapsed: false });
+    deps.status.publishCard = async () => {};
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "set:thinkingExpanded:false" } as any;
+
+    await handleCallback(deps, cq);
+
+    expect(s.reasoningCollapsed).toBe(true);
+    expect(deps.store.getSessionCollapse(s.sessionId)).toBeUndefined();
+  });
+});

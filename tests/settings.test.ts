@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS, settingsKeyboard, renderSettingsPanel, SETTINGS_KEYS, activeStylePreset, collapseFlagsFor, presetDescription, PRESET_STYLE_KEYS, settingCategory } from "../src/settings.js";
+import { SettingsStore, DEFAULT_SETTINGS, CARD_PRESETS, settingsKeyboard, renderSettingsPanel, SETTINGS_KEYS, activeStylePreset, collapseFlagsFor, collapseFlagsOf, presetDescription, PRESET_STYLE_KEYS, settingCategory } from "../src/settings.js";
 
 const TEST_ROOT = "/tmp/opencode";
 
@@ -217,6 +217,35 @@ describe("SettingsStore", () => {
     expect(flags.activityExpanded).toBe(false);
     expect(flags.shellCollapsed).toBe(false);
     expect(flags.shellDoneCollapsed).toBe(false);
+  });
+
+  test("per-session collapse overrides win over the chat defaults", () => {
+    const base = {
+      ...DEFAULT_SETTINGS,
+      thinkingExpanded: false,
+      toolsExpanded: true,
+      shellExpanded: false,
+      showThinking: true,
+    };
+    const flags = collapseFlagsFor(base, { reasoningCollapsed: false, activityExpanded: false, shellDoneCollapsed: false });
+    expect(flags.reasoningCollapsed).toBe(false);
+    expect(flags.reasoningDoneCollapsed).toBe(true);
+    expect(flags.activityExpanded).toBe(false);
+    expect(flags.shellDoneCollapsed).toBe(false);
+    expect(flags.shellCollapsed).toBe(true);
+    expect(flags.thoughtsCollapsed).toBe(false);
+  });
+
+  test("collapseFlagsOf captures the session's current flags", () => {
+    expect(collapseFlagsOf({ reasoningCollapsed: false, shellCollapsed: true, activityExpanded: true })).toEqual({
+      activityExpanded: true,
+      reasoningCollapsed: false,
+      thoughtsCollapsed: false,
+      shellCollapsed: true,
+      reasoningDoneCollapsed: false,
+      thoughtsDoneCollapsed: false,
+      shellDoneCollapsed: false,
+    });
   });
 
   test("terminal expands the shell while minimal hides it", () => {

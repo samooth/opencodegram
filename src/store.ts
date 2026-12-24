@@ -7,6 +7,17 @@ import type { TodoItem } from "./todos.js";
 import { TRANSCRIPT_MAX_BLOCKS, TRANSCRIPT_MAX_THINKING_BLOCKS, TRANSCRIPT_MAX_TOOLS_BLOCKS } from "./transcript.js";
 import { logger } from "./logger.js";
 import { jsonRead, jsonWrite } from "./db.js";
+import type { CollapseFlags } from "./settings.js";
+
+const COLLAPSE_FLAG_KEYS: Array<keyof CollapseFlags> = [
+  "activityExpanded",
+  "reasoningCollapsed",
+  "thoughtsCollapsed",
+  "shellCollapsed",
+  "reasoningDoneCollapsed",
+  "thoughtsDoneCollapsed",
+  "shellDoneCollapsed",
+];
 
 /** Persisted edit snapshots kept for the "full diff" buttons. */
 const PENDING_EDITS_MAX = 200;
@@ -68,6 +79,8 @@ export class SessionStore {
   readonly sessionStatusBySession = new Map<string, string>();
   readonly statusMessageBySession = new Map<string, { chatId: number; threadId?: number; messageId: number }>();
   readonly pendingEditsByMessage = new Map<string, { sessionId: string; edits?: EditDetail[] }>();
+  /** Manual collapse/expand choices remembered per session across turns/restarts. */
+  readonly sessionCollapseBySession = new Map<string, Partial<CollapseFlags>>();
 
   readonly customButtonsByChat = new Map<number, Array<{ label: string; text: string }>>();
   /** Last session the user interacted with per route (for @tag / reply routing). */
@@ -103,6 +116,7 @@ export class SessionStore {
   private readonly deliveryFile: string;
   private readonly transcriptsDir: string;
   private readonly dashboardFile: string;
+  private readonly sessionCollapseFile: string;
 
   constructor(dataDir = join(process.cwd(), "data")) {
     this.dataDir = dataDir;
@@ -124,6 +138,7 @@ export class SessionStore {
     this.deliveryFile = join(dataDir, "delivery.json");
     this.transcriptsDir = join(dataDir, "transcripts");
     this.dashboardFile = join(dataDir, "dashboard.json");
+    this.sessionCollapseFile = join(dataDir, "sessionCollapse.json");
     this.load();
   }
 
@@ -740,6 +755,7 @@ export class SessionStore {
     this.todosBySession.delete(sessionId);
     this.turnPromptsBySession.delete(sessionId);
     this.pendingTurnPromptBySession.delete(sessionId);
+    this.sessionCollapseBySession.delete(sessionId);
     this.sessionStatusBySession.delete(sessionId);
     this.transcriptBySession.delete(sessionId);
     void this.deleteTranscriptFile(sessionId);
@@ -759,6 +775,7 @@ export class SessionStore {
     this.saveLastInteracted();
     this.saveDelivery();
     this.saveDashboard();
+    this.saveSessionCollapse();
   };
 
   saveThreads = () => {
@@ -788,6 +805,21 @@ export class SessionStore {
   saveLastInteracted = () => this.saveJson(this.lastInteractedFile, this.lastInteractedSessionByRoute, "[lastInteracted]");
 
   saveDelivery = () => this.saveJson(this.deliveryFile, this.deliveryBySession, "[delivery]");
+
+  saveSessionCollapse = () => this.saveJson(this.sessionCollapseFile, this.sessionCollapseBySession, "[sessionCollapse]");
+
+  getSessionCollapse = (sessionId: string): Partial<CollapseFlags> | undefined => this.sessionCollapseBySession.get(sessionId);
+
+  setSessionCollapse = (sessionId: string, flags: Partial<CollapseFlags>): void => {
+    if (!sessionId) return;
+    this.sessionCollapseBySession.set(sessionId, { ...flags });
+    this.saveSessionCollapse();
+  };
+
+  clearSessionCollapse = (sessionId: string): void => {
+    if (!this.sessionCollapseBySession.delete(sessionId)) return;
+    this.saveSessionCollapse();
+  };
 
   // ---------- dashboard (M1) ----------
 
@@ -1133,6 +1165,21 @@ export class SessionStore {
       }
     } catch (err) {
       logger.error("store", "[todos] load failed", err);
+    }
+    try {
+      if (existsSync(this.sessionCollapseFile)) {
+        const parsed = jsonRead<Record<string, Record<string, unknown>>>(this.sessionCollapseFile, "store");
+        for (const [sid, raw] of Object.entries(parsed ?? {})) {
+          if (!sid || !raw || typeof raw !== "object") continue;
+          const flags: Partial<CollapseFlags> = {};
+          for (const key of COLLAPSE_FLAG_KEYS) {
+            if (typeof raw[key] === "boolean") flags[key] = raw[key] as boolean;
+          }
+          if (Object.keys(flags).length) this.sessionCollapseBySession.set(sid, flags);
+        }
+      }
+    } catch (err) {
+      logger.error("store", "[sessionCollapse] load failed", err);
     }
     // Migrate legacy single-file transcripts.json into per-session files.
     try {

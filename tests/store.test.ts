@@ -435,3 +435,25 @@ describe("active sessions per chat in groups", () => {
     expect(store.getActiveSessionsForChat(100, 10).map((e) => e.sessionId)).toEqual([]);
   });
 });
+
+describe("SessionStore per-session collapse", () => {
+  test("persists and reloads collapse overrides per session", () => {
+    const store = new SessionStore(dataDir);
+    store.setSessionCollapse("ses_a", { reasoningCollapsed: false, activityExpanded: false });
+    store.setSessionCollapse("ses_b", { shellCollapsed: false });
+
+    const reloaded = new SessionStore(dataDir);
+    expect(reloaded.getSessionCollapse("ses_a")).toEqual({ reasoningCollapsed: false, activityExpanded: false });
+    expect(reloaded.getSessionCollapse("ses_b")).toEqual({ shellCollapsed: false });
+    expect(reloaded.getSessionCollapse("ses_missing")).toBeUndefined();
+  });
+
+  test("forgetSession drops the collapse override", () => {
+    const store = new SessionStore(dataDir);
+    store.setSessionCollapse("ses_gone", { shellCollapsed: false });
+    store.forgetSession("ses_gone");
+
+    const reloaded = new SessionStore(dataDir);
+    expect(reloaded.getSessionCollapse("ses_gone")).toBeUndefined();
+  });
+});

@@ -526,7 +526,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // The visibility toggles decide which blocks exist; the expand toggles
     // decide how each section starts folded. One helper keeps the live card,
     // the finished card and the settings panel in agreement.
-    Object.assign(s, collapseFlagsFor(settings));
+    Object.assign(s, collapseFlagsFor(settings, store?.getSessionCollapse?.(s.sessionId)));
     // Each turn starts with the answer visible: the user asked to follow it
     // live instead of watching it vanish on every tool call.
     s.answerCollapsed = false;
@@ -581,8 +581,9 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
         // finished card as history; "fija" keeps editing the same card in place.
         store?.beginTurn?.(s);
         // beginTurn resets collapse flags to false; apply the profile's
-        // expansion preferences after it so the presets actually take effect.
-        Object.assign(s, collapseFlagsFor(settings));
+        // expansion preferences (and this session's remembered overrides)
+        // after it so the presets actually take effect.
+        Object.assign(s, collapseFlagsFor(settings, store?.getSessionCollapse?.(s.sessionId)));
         s.transcriptFollow = true;
         // Respect the user's cardBehavior. With "tarjeta nueva" (refloat) each
         // turn gets its own message — forcing fixed here broke that choice and

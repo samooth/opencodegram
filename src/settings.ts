@@ -145,12 +145,7 @@ export function activeStylePreset(settings: ChatSettings): CardPreset | undefine
   return CARD_PRESETS.find((preset) => settingsMatchPreset(settings, preset));
 }
 
-/**
- * Collapse state derived from the user's settings at the start of a turn:
- * thinkingExpanded -> reasoning, toolsExpanded -> activity detail,
- * shellExpanded -> shell section; thoughts follow showThinking.
- */
-export function collapseFlagsFor(settings: ChatSettings): {
+export type CollapseFlags = {
   activityExpanded: boolean;
   reasoningCollapsed: boolean;
   thoughtsCollapsed: boolean;
@@ -158,8 +153,17 @@ export function collapseFlagsFor(settings: ChatSettings): {
   reasoningDoneCollapsed: boolean;
   thoughtsDoneCollapsed: boolean;
   shellDoneCollapsed: boolean;
-} {
-  return {
+};
+
+/**
+ * Collapse state derived from the user's settings at the start of a turn:
+ * thinkingExpanded -> reasoning, toolsExpanded -> activity detail,
+ * shellExpanded -> shell section; thoughts follow showThinking.
+ * Per-session overrides (manual toggles remembered for that session) win over
+ * the chat-wide defaults without changing them for other sessions.
+ */
+export function collapseFlagsFor(settings: ChatSettings, overrides?: Partial<CollapseFlags>): CollapseFlags {
+  const flags: CollapseFlags = {
     activityExpanded: settings.toolsExpanded,
     reasoningCollapsed: !settings.thinkingExpanded,
     thoughtsCollapsed: !settings.showThinking,
@@ -167,6 +171,25 @@ export function collapseFlagsFor(settings: ChatSettings): {
     reasoningDoneCollapsed: !settings.thinkingExpanded,
     thoughtsDoneCollapsed: !settings.showThinking,
     shellDoneCollapsed: !settings.shellExpanded,
+  };
+  if (!overrides) return flags;
+  for (const key of Object.keys(flags) as Array<keyof CollapseFlags>) {
+    const value = overrides[key];
+    if (typeof value === "boolean") flags[key] = value;
+  }
+  return flags;
+}
+
+/** Capture the current collapse flags of a session (for per-session persistence). */
+export function collapseFlagsOf(s: Partial<CollapseFlags>): CollapseFlags {
+  return {
+    activityExpanded: s.activityExpanded === true,
+    reasoningCollapsed: s.reasoningCollapsed === true,
+    thoughtsCollapsed: s.thoughtsCollapsed === true,
+    shellCollapsed: s.shellCollapsed === true,
+    reasoningDoneCollapsed: s.reasoningDoneCollapsed === true,
+    thoughtsDoneCollapsed: s.thoughtsDoneCollapsed === true,
+    shellDoneCollapsed: s.shellDoneCollapsed === true,
   };
 }
 
