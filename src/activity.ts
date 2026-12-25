@@ -357,6 +357,14 @@ function timelineToolHtml(e: ActivityEntry, now: number): string {
   const duration = fmtDuration(e.durationMs ?? Math.max(0, now - e.at));
   const status = timelineStatus(e, true);
   const detail = truncate(e.detail.trim() || e.label, 160);
+  if (isSubagentTool(e.toolName ?? e.label)) {
+    const body = subagentDetailHtml(e.detail, 120) || `<p><i>${esc(detail)}</i></p>`;
+    return `<blockquote><p><b>🤖 Subagente</b> · ${duration}${status}</p>${body}</blockquote>`;
+  }
+  if (isFormTool(e.toolName ?? e.label)) {
+    const form = formDetailHtml(e.detail, 120);
+    return `<blockquote><p><b>📋 Formulario</b> · ${duration}${status}</p>${form || `<p><i>${esc(detail)}</i></p>`}</blockquote>`;
+  }
   if (e.kind === "shell") {
     return `<p><code>$ ${esc(detail)}</code> · ${duration}${status}</p>`;
   }
@@ -366,7 +374,10 @@ function timelineToolHtml(e: ActivityEntry, now: number): string {
   if (e.kind === "search") {
     return `<p>🔍 <b>Búsqueda</b> · <code>${esc(detail)}</code> · ${duration}${status}</p>`;
   }
-  const icon = ICONS[e.kind] ?? ICONS.tool;
+  if (e.kind === "edit") {
+    return `<p>✏️ <b>Edición</b> · <code>${esc(detail)}</code> · ${duration}${status}</p>`;
+  }
+  const icon = isFormTool(e.toolName ?? e.label) ? "📋" : (ICONS[e.kind] ?? ICONS.tool);
   return `<p>${icon} <b>${esc(e.label)}</b> · ${esc(detail)} · ${duration}${status}</p>`;
 }
 
