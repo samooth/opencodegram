@@ -54,7 +54,8 @@ describe("P1.2 live action summary", () => {
     const s = makeSession({ activity: createTurnActivity() });
     recordTool(s.activity!, "bash", "bun test", { at: 1000 });
     await status.publishCard(7, s);
-    expect(published[0].extraTop).toContain("Shell (1)");
+    expect(published[0].extraTop).toContain("+ 1 comando");
+    expect((published[0].extraTop.match(/\$ bun test/g) ?? []).length).toBe(1);
     expect(published[0].extraTop).not.toContain("Últimas acciones");
   });
 });

@@ -1034,11 +1034,11 @@ describe("card gating and collapse wiring", () => {
     recordThought(activity, "pensamiento del turno");
     const s = makeSession({ statusFinished: true, activity, activityExpanded: false, thoughtsDoneCollapsed: false, promptStartTime: Date.now() - 1000 });
     await status.publishCard(7, s);
-    expect(published[0]?.extraTop ?? "").toContain("<blockquote expandable>💭 Pensamientos (1)");
+    expect(published[0]?.extraTop ?? "").toMatch(/<blockquote expandable><b>\+ 💭 Pensamiento · \d+ms<\/b>/);
 
     s.activityExpanded = true;
     await status.publishCard(7, s);
-    expect(published[1]?.extraTop ?? "").toContain("<blockquote>💭 Pensamientos (1)");
+    expect(published[1]?.extraTop ?? "").toMatch(/<blockquote><b>💭 Pensamiento · \d+ms<\/b>/);
   });
 
   test("startStatus collapses the shell by default", async () => {
@@ -1081,7 +1081,8 @@ describe("shell entries are not duplicated", () => {
     });
     await status.publishCard(7, s);
     const top = published[0]?.extraTop ?? "";
-    expect(top.match(/Shell \(1\)/g)?.length).toBe(1);
+    expect((top.match(/\$ bun test/g) ?? []).length).toBe(1);
+    expect(top).toContain("+ 1 comando");
   });
 });
 

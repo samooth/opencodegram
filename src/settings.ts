@@ -36,7 +36,7 @@ const CUSTOM_LABEL_I18N = { es: "Personalizado", en: "Custom" } as const;
 
 const PRESET_DESCRIPTIONS_I18N: Record<CardPreset, { es: string; en: string }> = {
   minimal: { es: "Solo respuesta, último pensamiento y stats.", en: "Answer, latest thought and stats only." },
-  balanced: { es: "Pensamiento, shell y recursos con topes medios.", en: "Thought, shell and resources with medium caps." },
+  balanced: { es: "Stats y timeline compacto; detalle al pulsar.", en: "Stats and compact timeline; tap for detail." },
   verbose: { es: "Todo abierto y sin recortes.", en: "Everything open, no compact caps." },
   terminal: { es: "Log plano completo con actividad antes de la respuesta.", en: "Full flat log with activity before the answer." },
 };
@@ -84,7 +84,7 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
     showResourceUsage: true,
     showSessionNameInStatus: true,
     thinkingExpanded: false,
-    toolsExpanded: true,
+    toolsExpanded: false,
     compactFinal: false,
   },
   verbose: {
@@ -264,7 +264,7 @@ export const DEFAULT_SETTINGS: ChatSettings = {
   showThinking: true,
   showTools: true,
   thinkingExpanded: false,
-  toolsExpanded: true,
+  toolsExpanded: false,
   showPartialText: true,
   partialTextLines: 500,
   autoArtifacts: true,

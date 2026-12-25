@@ -660,6 +660,7 @@ describe("handleCallback", () => {
     settings.set(123, "showThinking", false);
     settings.set(123, "showShell", false);
     settings.set(123, "showTools", false);
+    settings.set(123, "toolsExpanded", true);
     deps.settings = settings;
     const s = { sessionId: "ses_detail", activityExpanded: false } as any;
     deps.store.sessionsById.set(s.sessionId, s);

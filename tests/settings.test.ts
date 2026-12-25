@@ -30,8 +30,8 @@ describe("SettingsStore", () => {
 
   test("toggles a value", () => {
     const store = new SettingsStore(dataDir);
-    expect(store.toggle(100, "toolsExpanded").toolsExpanded).toBe(false);
     expect(store.toggle(100, "toolsExpanded").toolsExpanded).toBe(true);
+    expect(store.toggle(100, "toolsExpanded").toolsExpanded).toBe(false);
   });
 
   test("persists and reloads settings", () => {

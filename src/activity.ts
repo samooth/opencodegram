@@ -11,7 +11,7 @@ import { describeToolInput } from "./editutil.js";
 import { activeStylePreset, type CardVerbosity, type ChatSettings } from "./settings.js";
 
 /** How the activity section is laid out on the card. */
-export type ActivityMode = "terminal" | "grouped";
+export type ActivityMode = "balanced" | "terminal" | "grouped";
 
 /**
  * Resolve the activity layout from the chat settings. A preset that matches
@@ -21,6 +21,7 @@ export type ActivityMode = "terminal" | "grouped";
 export function activityModeFor(settings: Partial<ChatSettings>): ActivityMode {
   const matched = activeStylePreset(settings as ChatSettings);
   const preset = matched ?? settings.cardPreset;
+  if (preset === "balanced") return "balanced";
   if (preset === "terminal") return "terminal";
   return "grouped";
 }
@@ -335,6 +336,56 @@ function buildTimeline(a: TurnActivity): TimelineNode[] {
   return nodes;
 }
 
+function timelineStatus(e: ActivityEntry, showOpen: boolean): string {
+  if (e.ok === true) return " ✅";
+  if (e.ok === false) return " ❌";
+  if (e.open && showOpen) return " ⏳";
+  return "";
+}
+
+function timelineThoughtHtml(e: ActivityEntry, now: number, open: boolean): string {
+  const duration = fmtDuration(e.durationMs ?? Math.max(0, now - e.at));
+  const text = stripAgentMonologue(e.detail.trim());
+  const status = timelineStatus(e, open);
+  const body = text ? `<p><i>${esc(text)}</i></p>` : "";
+  if (open) return `<blockquote><b>💭 Pensamiento · ${duration}</b>${status}${body}</blockquote>`;
+  return `<blockquote expandable><b>+ 💭 Pensamiento · ${duration}</b>${status}${body}</blockquote>`;
+}
+
+function timelineToolHtml(e: ActivityEntry, now: number): string {
+  const duration = fmtDuration(e.durationMs ?? Math.max(0, now - e.at));
+  const status = timelineStatus(e, true);
+  const detail = truncate(e.detail.trim() || e.label, 160);
+  if (e.kind === "shell") {
+    return `<p><code>$ ${esc(detail)}</code> · ${duration}${status}</p>`;
+  }
+  if (e.kind === "read") {
+    return `<p>📖 <b>Lectura</b> · <code>${esc(detail)}</code> · ${duration}${status}</p>`;
+  }
+  if (e.kind === "search") {
+    return `<p>🔍 <b>Búsqueda</b> · <code>${esc(detail)}</code> · ${duration}${status}</p>`;
+  }
+  const icon = ICONS[e.kind] ?? ICONS.tool;
+  return `<p>${icon} <b>${esc(e.label)}</b> · ${esc(detail)} · ${duration}${status}</p>`;
+}
+
+function timelineBodyHtml(a: TurnActivity, now: number, openThoughts: boolean): string {
+  const out: string[] = [];
+  for (const node of buildTimeline(a)) {
+    const e = node.entry;
+    if (e.kind === "thought") out.push(timelineThoughtHtml(e, now, openThoughts));
+    else out.push(timelineToolHtml(e, now));
+    for (const child of node.children) out.push(timelineToolHtml(child, now));
+  }
+  return out.join("");
+}
+
+function renderBalancedActivity(a: TurnActivity, now: number, expanded: boolean): string {
+  const summary = activitySummaryText(a);
+  if (!summary) return "";
+  return `<p><b>${esc(summary)}</b></p>${timelineBodyHtml(a, now, expanded)}`;
+}
+
 /** Strip ANSI color/control sequences from tool output for plain terminal logs. */
 function stripAnsi(text: string): string {
   return text
@@ -382,6 +433,7 @@ function renderTerminalActivity(a: TurnActivity, now: number): string {
 export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbosity, _finished: boolean, now = Date.now(), expanded = false, hideShells = false, mode: ActivityMode = "grouped"): string {
   if (!a) return "";
   if (mode === "terminal") return renderTerminalActivity(a, now);
+  if (mode === "balanced") return renderBalancedActivity(a, now, expanded);
   // The counters live in the single final stats line of the card, never as
   // a loose summary row under the thought blocks.
   const detailCap = verbosity === "low" ? 0 : verbosity === "high" ? 360 : 90;

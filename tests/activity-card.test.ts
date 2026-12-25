@@ -43,8 +43,8 @@ describe("activity summary in the session card", () => {
     await status.publishCard(7, s);
 
     const top = published[0]?.extraTop ?? "";
-    expect(top).toContain("💭 Pensamientos (1)");
-    expect(top).not.toContain("1 lectura");
+    expect(top).toContain("+ 1 pensamiento · 1 lectura");
+    expect(top).toContain("💭 Pensamiento ·");
     expect(top).toContain("<blockquote");
     expect(top).toContain("analizo el repo");
   });
@@ -59,7 +59,8 @@ describe("activity summary in the session card", () => {
 
     expect(s.activity!.entries.some((e) => e.open)).toBe(false);
     const done = published[published.length - 1]?.extraTop ?? "";
-    expect(done).toContain("💭 Pensamientos (1)");
+    expect(done).toContain("+ 1 pensamiento · 1 comando");
+    expect(done).toContain("+ 💭 Pensamiento ·");
   });
 
   test("startStatus resets activity for the new turn", async () => {
@@ -81,9 +82,9 @@ describe("activity summary in the session card", () => {
     await status.publishCard(7, s);
 
     const top = published[0]?.extraTop ?? "";
-    expect(top).toContain("💭 Pensamientos (1)");
-    expect(top).toContain("<blockquote");
-    expect(top).not.toContain("texto secreto");
+    expect(top).toContain("+ 1 pensamiento");
+    expect(top).toContain("<blockquote expandable>");
+    expect(top).toContain("texto secreto");
   });
 
   test("live card truncates the prompt to a short hint", async () => {
