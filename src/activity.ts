@@ -11,7 +11,7 @@ import { describeToolInput } from "./editutil.js";
 import { activeStylePreset, type CardVerbosity, type ChatSettings } from "./settings.js";
 
 /** How the activity section is laid out on the card. */
-export type ActivityMode = "balanced" | "terminal" | "grouped";
+export type ActivityMode = "minimal" | "balanced" | "terminal" | "grouped";
 
 /**
  * Resolve the activity layout from the chat settings. A preset that matches
@@ -21,6 +21,7 @@ export type ActivityMode = "balanced" | "terminal" | "grouped";
 export function activityModeFor(settings: Partial<ChatSettings>): ActivityMode {
   const matched = activeStylePreset(settings as ChatSettings);
   const preset = matched ?? settings.cardPreset;
+  if (preset === "minimal") return "minimal";
   if (preset === "balanced") return "balanced";
   if (preset === "terminal") return "terminal";
   return "grouped";
@@ -380,6 +381,14 @@ function timelineBodyHtml(a: TurnActivity, now: number, openThoughts: boolean): 
   return out.join("");
 }
 
+function renderMinimalActivity(a: TurnActivity, now: number, expanded: boolean): string {
+  const summary = activitySummaryText(a);
+  if (!summary) return "";
+  const body = timelineBodyHtml(a, now, expanded);
+  if (expanded) return `<p><b>${esc(summary)}</b></p>${body}`;
+  return `<blockquote expandable><p><b>${esc(summary)}</b></p>${body}</blockquote>`;
+}
+
 function renderBalancedActivity(a: TurnActivity, now: number, expanded: boolean): string {
   const summary = activitySummaryText(a);
   if (!summary) return "";
@@ -433,6 +442,7 @@ function renderTerminalActivity(a: TurnActivity, now: number): string {
 export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbosity, _finished: boolean, now = Date.now(), expanded = false, hideShells = false, mode: ActivityMode = "grouped"): string {
   if (!a) return "";
   if (mode === "terminal") return renderTerminalActivity(a, now);
+  if (mode === "minimal") return renderMinimalActivity(a, now, expanded);
   if (mode === "balanced") return renderBalancedActivity(a, now, expanded);
   // The counters live in the single final stats line of the card, never as
   // a loose summary row under the thought blocks.
