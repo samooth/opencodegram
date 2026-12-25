@@ -8,7 +8,22 @@
 import { isBusCallText, isBusToolName } from "./busplugin.js";
 import { esc, executeCodeSummary, isFormTool, stripAgentMonologue, truncate } from "./util.js";
 import { describeToolInput } from "./editutil.js";
-import type { CardVerbosity } from "./settings.js";
+import { activeStylePreset, type CardVerbosity, type ChatSettings } from "./settings.js";
+
+/** How the activity section is laid out on the card. */
+export type ActivityMode = "terminal" | "grouped";
+
+/**
+ * Resolve the activity layout from the chat settings. A preset that matches
+ * exactly wins; a customized profile keeps the layout family of its last
+ * selected preset, and unknown/legacy profiles fall back to the grouped view.
+ */
+export function activityModeFor(settings: Partial<ChatSettings>): ActivityMode {
+  const matched = activeStylePreset(settings as ChatSettings);
+  const preset = matched ?? settings.cardPreset;
+  if (preset === "terminal") return "terminal";
+  return "grouped";
+}
 
 export type ActivityKind = "thought" | "read" | "search" | "edit" | "shell" | "tool";
 
@@ -274,9 +289,99 @@ function detailPara(text: string, detailCap: number): string {
   return `<p><i>${esc(truncate(clean, detailCap))}</i></p>`;
 }
 
-/** Render the compact summary line plus one native expandable detail block. */
-export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbosity, _finished: boolean, now = Date.now(), expanded = false, hideShells = false): string {
+type TimelineNode = { entry: ActivityEntry; children: ActivityEntry[] };
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Compact `+ n thoughts · n commands · n reads...` stats line. */
+export function activitySummaryText(a: TurnActivity | undefined): string {
   if (!a) return "";
+  const parts: string[] = [];
+  if (a.thoughts) parts.push(plural(a.thoughts, "pensamiento", "pensamientos"));
+  if (a.shells) parts.push(plural(a.shells, "comando", "comandos"));
+  if (a.reads) parts.push(plural(a.reads, "lectura", "lecturas"));
+  if (a.searches) parts.push(plural(a.searches, "búsqueda", "búsquedas"));
+  if (a.edits) parts.push(plural(a.edits, "edición", "ediciones"));
+  if (a.tools) parts.push(plural(a.tools, "herramienta", "herramientas"));
+  return parts.length ? `+ ${parts.join(" · ")}` : "";
+}
+
+function isTimelineEntry(e: ActivityEntry): boolean {
+  if (e.kind === "thought" && !e.detail.trim()) return false;
+  if (e.label === "skill") return false;
+  if (isBusCallText(e.detail) || isBusToolName(e.label)) return false;
+  return true;
+}
+
+/**
+ * Group tool calls under the thought that preceded them while preserving the
+ * chronological order of the timeline.
+ */
+function buildTimeline(a: TurnActivity): TimelineNode[] {
+  const nodes: TimelineNode[] = [];
+  let current: TimelineNode | undefined;
+  for (const e of a.entries) {
+    if (!isTimelineEntry(e)) continue;
+    if (e.kind === "thought") {
+      current = { entry: e, children: [] };
+      nodes.push(current);
+      continue;
+    }
+    if (current) current.children.push(e);
+    else nodes.push({ entry: e, children: [] });
+  }
+  return nodes;
+}
+
+/** Strip ANSI color/control sequences from tool output for plain terminal logs. */
+function stripAnsi(text: string): string {
+  return text
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+    .replace(/\u001b[@-_]/g, "");
+}
+
+function terminalEntryLine(e: ActivityEntry, now: number): string {
+  const duration = fmtDuration(e.durationMs ?? Math.max(0, now - e.at));
+  const marker = e.ok === false ? " [failed]" : e.open ? " [running]" : "";
+  const detail = stripAnsi(e.detail.trim() || e.label);
+  if (e.kind === "shell") return `command $ ${detail} · ${duration}${marker}`;
+  if (e.kind === "read") return `read ${detail} · ${duration}${marker}`;
+  if (e.kind === "search") return `search ${detail} · ${duration}${marker}`;
+  if (e.kind === "edit") return `edit ${detail} · ${duration}${marker}`;
+  return `tool ${e.label}${e.detail.trim() ? ` · ${detail}` : ""} · ${duration}${marker}`;
+}
+
+function renderTerminalActivity(a: TurnActivity, now: number): string {
+  const summary = activitySummaryText(a);
+  if (!summary) return "";
+  const lines = ["actividad"];
+  let seq = 0;
+  const num = () => String(++seq).padStart(2, "0");
+  for (const node of buildTimeline(a)) {
+    const e = node.entry;
+    if (e.kind === "thought") {
+      const duration = fmtDuration(e.durationMs ?? Math.max(0, now - e.at));
+      lines.push(`  ${num()} thought · ${duration}`);
+      for (const line of stripAnsi(stripAgentMonologue(e.detail.trim())).split("\n")) lines.push(`    ${line}`);
+      for (const child of node.children) {
+        const [first = "", ...rest] = terminalEntryLine(child, now).split("\n");
+        lines.push(`    ${num()} ${first}`);
+        for (const line of rest) lines.push(`       ${line}`);
+      }
+    } else {
+      lines.push(`  ${num()} ${terminalEntryLine(e, now)}`);
+    }
+  }
+  return `<p><b>${esc(summary)}</b></p><blockquote><pre>${esc(lines.join("\n"))}</pre></blockquote>`;
+}
+
+/** Render the activity section using the requested card layout mode. */
+export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbosity, _finished: boolean, now = Date.now(), expanded = false, hideShells = false, mode: ActivityMode = "grouped"): string {
+  if (!a) return "";
+  if (mode === "terminal") return renderTerminalActivity(a, now);
   // The counters live in the single final stats line of the card, never as
   // a loose summary row under the thought blocks.
   const detailCap = verbosity === "low" ? 0 : verbosity === "high" ? 360 : 90;

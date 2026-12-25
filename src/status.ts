@@ -14,7 +14,7 @@ import { dtrace, debugTraceEnabled } from "./debuglog.js";
 import { hasPendingUserPrompt } from "./events.js";
 import { renderResourceBlock } from "./resources.js";
 import { recordTurnStatFromSession } from "./stats.js";
-import { closeOpen, createTurnActivity, renderActivity } from "./activity.js";
+import { activityModeFor, closeOpen, createTurnActivity, renderActivity } from "./activity.js";
 import { renderTodos } from "./todos.js";
 import { capDiff, detectTestRun, getToolSummary, isShellTool, lastReasoning, parseToolInput, relativeEditPath, renderLiveAnswer, renderToolStats, renderVirtualShell, renderThinkingBottom, renderLatestToolBottom, renderTurnReceipt, renderTurnFooter, renderBusBlock, renderSkillBlock, shortToolArg, summarizeEdits, turnTelemetry, StatusDeps } from "./status-render.js";
 
@@ -152,21 +152,29 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // the model's raw reasoning stays right below it.
     // The dedicated shell block owns shell entries: hide them here to avoid
     // printing the same commands twice.
-    const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showShell);
-    if (activityBlock && showActivitySection(settings)) {
-      const collapsed = s.thoughtsCollapsed === true;
-      lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:thoughts:${s.sessionId}">💭 Pensamiento ${collapsed ? "▸" : "▾"}</tg-button></tg-button-row>`);
-      if (!collapsed) {
-        // renderActivity has its own budget; in compact mode cap it here so
-        // thoughts stay as a short preview instead of being deleted later.
+    const activityMode = activityModeFor(settings);
+    const customActivity = activityMode !== "grouped";
+    const activityVisible = showActivitySection(settings);
+    const timelineOwnsShells = customActivity && activityVisible && !!s.activity?.entries.some((e) => e.kind === "shell");
+    const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showShell, activityMode);
+    if (activityBlock && activityVisible) {
+      if (customActivity) {
         lines.push(compact ? clampText(activityBlock, activityCap).replace(/\n…$/, "") : activityBlock);
       } else {
-        // Always show at least the counts summary so thoughts are visible
-        // even when the detailed rows are folded away.
-        const summary = activityBlock.match(/^<p>[\s\S]*?<\/p>/)?.[0] ?? "";
-        if (summary) lines.push(summary);
-        const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
-        if (preview) lines.push(`<blockquote expandable><i>${esc(truncateMiddle(preview, 140))}</i></blockquote>`);
+        const collapsed = s.thoughtsCollapsed === true;
+        lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:thoughts:${s.sessionId}">💭 Pensamiento ${collapsed ? "▸" : "▾"}</tg-button></tg-button-row>`);
+        if (!collapsed) {
+          // renderActivity has its own budget; in compact mode cap it here so
+          // thoughts stay as a short preview instead of being deleted later.
+          lines.push(compact ? clampText(activityBlock, activityCap).replace(/\n…$/, "") : activityBlock);
+        } else {
+          // Always show at least the counts summary so thoughts are visible
+          // even when the detailed rows are folded away.
+          const summary = activityBlock.match(/^<p>[\s\S]*?<\/p>/)?.[0] ?? "";
+          if (summary) lines.push(summary);
+          const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
+          if (preview) lines.push(`<blockquote expandable><i>${esc(truncateMiddle(preview, 140))}</i></blockquote>`);
+        }
       }
     }
     // 🧠 Razonamiento (live reasoning buffer, streamed from the model).
@@ -210,7 +218,8 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     if (todosBlock) lines.push(todosBlock);
     // ⚡ Virtual shell: visible while working (unless showShell is off), even
     // when empty, so the tool transcript slot is there from the first token.
-    if (settings.showShell) {
+    // New presets already render shell calls in their activity timeline.
+    if (settings.showShell && !timelineOwnsShells) {
       const shellDetails = s.toolCallDetails.filter((d) => (d.name || "").toLowerCase() !== "skill" && !isTodoTool(d.name) && !isFormTool(d.name));
       const count = shellDetails.length;
       if (count) {
@@ -295,17 +304,26 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     else lines.push(`<p><i>${doneState} ${s.stopped ? "Parado" : s.lastTurnError ? "Falló" : "Lista"}</i></p>`);
     // One state indicator only: the bold receipt at the bottom.
     // 1) Pensamiento (compact activity, collapsed).
-    if (showActivitySection(settings)) {
-      const tc = s.thoughtsDoneCollapsed === true;
-      lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:thoughts:${s.sessionId}">💭 Pensamiento ${tc ? "▸" : "▾"}</tg-button></tg-button-row>`);
-      if (!tc) {
-        // Keep the actual thought text. "low" verbosity used here made
-        // detailCap = 0, so toggling back showed only labels with no content.
-        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell);
+    const doneActivityMode = activityModeFor(settings);
+    const customDoneActivity = doneActivityMode !== "grouped";
+    const doneActivityVisible = showActivitySection(settings);
+    const doneTimelineOwnsShells = customDoneActivity && doneActivityVisible && !!s.activity?.entries.some((e) => e.kind === "shell");
+    if (doneActivityVisible) {
+      if (customDoneActivity) {
+        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell, doneActivityMode);
         if (doneActivity) lines.push(clampText(doneActivity, 8000).replace(/\n…$/, ""));
       } else {
-        const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
-        if (preview) lines.push(`<blockquote expandable><i>${esc(truncateMiddle(preview, 140))}</i></blockquote>`);
+        const tc = s.thoughtsDoneCollapsed === true;
+        lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:thoughts:${s.sessionId}">💭 Pensamiento ${tc ? "▸" : "▾"}</tg-button></tg-button-row>`);
+        if (!tc) {
+          // Keep the actual thought text. "low" verbosity used here made
+          // detailCap = 0, so toggling back showed only labels with no content.
+          const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell, doneActivityMode);
+          if (doneActivity) lines.push(clampText(doneActivity, 8000).replace(/\n…$/, ""));
+        } else {
+          const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
+          if (preview) lines.push(`<blockquote expandable><i>${esc(truncateMiddle(preview, 140))}</i></blockquote>`);
+        }
       }
     }
 
@@ -329,7 +347,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
 
     // 3) Shell virtual (all toolcalls as `$ <cmd>` lines).
     const virtualDetails = s.toolCallDetails.filter((detail) => !isEditTool(detail.name, detail.input) && (detail.name || "").toLowerCase() !== "skill" && !isTodoTool(detail.name) && !isFormTool(detail.name));
-    if (settings.showShell && virtualDetails.length) {
+    if (settings.showShell && virtualDetails.length && !doneTimelineOwnsShells) {
       const sc = s.shellDoneCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:shell:${s.sessionId}">⚡ Shell (${virtualDetails.length}) ${sc ? "▸" : "▾"}</tg-button></tg-button-row>`);
       if (!sc) {
@@ -924,7 +942,7 @@ ${esc(cot)}</blockquote>`);
       if (showActivitySection(settings)) {
         // Finished card: the detail rows follow the same expand flag as the
         // live card, and shell entries stay in the shell block below.
-        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), target.activityExpanded === true, settings.showShell);
+        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), target.activityExpanded === true, settings.showShell, activityModeFor(settings));
         if (activityBlock) lines.push(activityBlock);
       }
       if (inlineThinking && settings.showThinking && !target.stopped && target.reasoningBuffer.trim()) {

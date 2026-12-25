@@ -38,7 +38,7 @@ const PRESET_DESCRIPTIONS_I18N: Record<CardPreset, { es: string; en: string }> =
   minimal: { es: "Solo respuesta, último pensamiento y stats.", en: "Answer, latest thought and stats only." },
   balanced: { es: "Pensamiento, shell y recursos con topes medios.", en: "Thought, shell and resources with medium caps." },
   verbose: { es: "Todo abierto y sin recortes.", en: "Everything open, no compact caps." },
-  terminal: { es: "Shell desplegado, diff unificado y tema oscuro.", en: "Expanded shell, unified diff and dark theme." },
+  terminal: { es: "Log plano completo con actividad antes de la respuesta.", en: "Full flat log with activity before the answer." },
 };
 
 export function presetDescription(preset: CardPreset, loc: Locale = "es"): string {
