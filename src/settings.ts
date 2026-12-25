@@ -37,7 +37,7 @@ const CUSTOM_LABEL_I18N = { es: "Personalizado", en: "Custom" } as const;
 const PRESET_DESCRIPTIONS_I18N: Record<CardPreset, { es: string; en: string }> = {
   minimal: { es: "Solo stats colapsadas y respuesta completa.", en: "Collapsed stats and full answer only." },
   balanced: { es: "Stats y timeline compacto; detalle al pulsar.", en: "Stats and compact timeline; tap for detail." },
-  verbose: { es: "Todo abierto y sin recortes.", en: "Everything open, no compact caps." },
+  verbose: { es: "Todo abierto y agrupado por tipo, sin recortes.", en: "Everything open, grouped by type, no caps." },
   terminal: { es: "Log plano completo con actividad antes de la respuesta.", en: "Full flat log with activity before the answer." },
 };
 

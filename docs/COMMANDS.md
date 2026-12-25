@@ -33,7 +33,10 @@
 actions are also reachable by button (`🔐 Permisos`, `➕ Añadir usuario`, `🗄 Datos`).
 
 - `/settings` — per-chat behavior:
-  - **Presets**: `Minimal`, `Balanceado`, `Detallado`, `Terminal`.
+  - **Presets**: `Minimal` (collapsed activity stats + full answer),
+    `Balanceado` (stats + compact chronological timeline, expand for detail),
+    `Detallado` (grouped by type, expanded), `Terminal` (flat chronological
+    activity log before the answer).
   - **Display**: `displayMode` (`unified` = pinned dashboard M1 + conversation
     M2, or `flexible`), card behavior (`fixed` / `refloat` / `refloat_keep`),
     answer-in-card, sections expanded, TUI prompts and locale.
