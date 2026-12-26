@@ -35,8 +35,8 @@ export function presetLabel(preset: CardPreset, loc: Locale = "es"): string {
 const CUSTOM_LABEL_I18N = { es: "Personalizado", en: "Custom" } as const;
 
 const PRESET_DESCRIPTIONS_I18N: Record<CardPreset, { es: string; en: string }> = {
-  minimal: { es: "Solo stats colapsadas y respuesta completa.", en: "Collapsed stats and full answer only." },
-  balanced: { es: "Stats y timeline compacto; detalle al pulsar.", en: "Stats and compact timeline; tap for detail." },
+  minimal: { es: "Stats y shell colapsados; respuesta completa.", en: "Collapsed stats and shell; full answer only." },
+  balanced: { es: "Stats y timeline compacto; pensamiento y shell al pulsar.", en: "Stats and compact timeline; tap thoughts and shell for detail." },
   verbose: { es: "Todo abierto y agrupado por tipo, sin recortes.", en: "Everything open, grouped by type, no caps." },
   terminal: { es: "Log plano completo con actividad antes de la respuesta.", en: "Full flat log with activity before the answer." },
 };
@@ -56,9 +56,9 @@ export const PRESET_SETTINGS: Record<CardPreset, Partial<ChatSettings>> = {
     cardVerbosity: "low",
     showThinking: false,
     showTools: false,
-    // No shell block while working: the card keeps the last thought plus the
-    // tool stats line at the bottom.
-    showShell: false,
+    // Same detailed Shell block as Verbose; collapsed by default (shellExpanded
+    // stays false), so commands appear only when the link is pressed.
+    showShell: true,
     showCot: false,
     // Keep only the collapsed preview of the last thought; the full reasoning
     // stays hidden. compactFinal trims the finished card to the answer.

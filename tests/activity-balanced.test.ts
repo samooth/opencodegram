@@ -144,9 +144,13 @@ describe("balanced layout in the finished card", () => {
     expect(top).toContain("+ 💭 Pensamiento · 871ms");
     expect(top).toContain("respuesta final");
     expect(top.indexOf("+ 2 pensamientos")).toBeLessThan(top.indexOf("+ 💭 Pensamiento"));
-    expect(top.indexOf("+ 💭 Pensamiento")).toBeLessThan(top.indexOf("respuesta final"));
+    expect(top.indexOf("+ 💭 Pensamiento")).toBeLessThan(top.indexOf("⚡ Shell (1)"));
+    expect(top.indexOf("⚡ Shell (1)")).toBeLessThan(top.indexOf("respuesta final"));
+    // Shell renders as the detailed shell block, not as an inline timeline row.
+    expect(top).toContain('data="block:done:shell:ses_mode"');
+    expect(top).toContain("<pre language='bash'>$ bun test</pre>");
+    expect(top).not.toContain("<p><code>$ bun test</code>");
     expect((top.match(/\$ bun test/g) ?? []).length).toBe(1);
-    expect(top).not.toContain("⚡ Shell");
     expect(top).not.toContain("<blockquote expandable>");
   });
 });

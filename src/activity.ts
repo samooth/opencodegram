@@ -386,34 +386,37 @@ function timelineToolHtml(e: ActivityEntry, now: number): string {
   return `<p>${icon} <b>${esc(e.label)}</b> · ${esc(detail)} · ${duration}${status}</p>`;
 }
 
-function timelineBodyHtml(a: TurnActivity, now: number, sessionId: string, defaultOpen: boolean): string {
+function timelineBodyHtml(a: TurnActivity, now: number, sessionId: string, defaultOpen: boolean, hideShells = false): string {
   const out: string[] = [];
   for (const node of buildTimeline(a)) {
     const e = node.entry;
     if (e.kind === "thought") {
       const open = a.thoughtExpanded?.get(e.id) ?? defaultOpen;
       out.push(timelineThoughtHtml(e, now, open, sessionId));
-    } else {
+    } else if (!(hideShells && e.kind === "shell")) {
       out.push(timelineToolHtml(e, now));
     }
-    for (const child of node.children) out.push(timelineToolHtml(child, now));
+    for (const child of node.children) {
+      if (hideShells && child.kind === "shell") continue;
+      out.push(timelineToolHtml(child, now));
+    }
   }
   return out.join("");
 }
 
-function renderMinimalActivity(a: TurnActivity, now: number, expanded: boolean, sessionId: string): string {
+function renderMinimalActivity(a: TurnActivity, now: number, expanded: boolean, sessionId: string, hideShells: boolean): string {
   const summary = activitySummaryText(a);
   if (!summary) return "";
   const arrow = expanded ? "▾" : "▸";
   const row = `<tg-button-row align="left"><tg-button type="callback_data" style="link" data="activity:${esc(sessionId)}">${esc(summary)} ${arrow}</tg-button></tg-button-row>`;
   if (!expanded) return row;
-  return row + timelineBodyHtml(a, now, sessionId, true);
+  return row + timelineBodyHtml(a, now, sessionId, true, hideShells);
 }
 
-function renderBalancedActivity(a: TurnActivity, now: number, expanded: boolean, sessionId: string): string {
+function renderBalancedActivity(a: TurnActivity, now: number, expanded: boolean, sessionId: string, hideShells: boolean): string {
   const summary = activitySummaryText(a);
   if (!summary) return "";
-  return `<p><b>${esc(summary)}</b></p>${timelineBodyHtml(a, now, sessionId, expanded)}`;
+  return `<p><b>${esc(summary)}</b></p>${timelineBodyHtml(a, now, sessionId, expanded, hideShells)}`;
 }
 
 /** Strip ANSI color/control sequences from tool output for plain terminal logs. */
@@ -435,7 +438,7 @@ function terminalEntryLine(e: ActivityEntry, now: number): string {
   return `tool ${e.label}${e.detail.trim() ? ` · ${detail}` : ""} · ${duration}${marker}`;
 }
 
-function renderTerminalActivity(a: TurnActivity, now: number): string {
+function renderTerminalActivity(a: TurnActivity, now: number, hideShells = false): string {
   const summary = activitySummaryText(a);
   if (!summary) return "";
   const lines = ["actividad"];
@@ -448,11 +451,13 @@ function renderTerminalActivity(a: TurnActivity, now: number): string {
       lines.push(`  ${num()} thought · ${duration}`);
       for (const line of stripAnsi(stripAgentMonologue(e.detail.trim())).split("\n")) lines.push(`    ${line}`);
       for (const child of node.children) {
+        if (hideShells && child.kind === "shell") continue;
         const [first = "", ...rest] = terminalEntryLine(child, now).split("\n");
         lines.push(`    ${num()} ${first}`);
         for (const line of rest) lines.push(`       ${line}`);
       }
     } else {
+      if (hideShells && e.kind === "shell") continue;
       lines.push(`  ${num()} ${terminalEntryLine(e, now)}`);
     }
   }
@@ -462,9 +467,9 @@ function renderTerminalActivity(a: TurnActivity, now: number): string {
 /** Render the activity section using the requested card layout mode. */
 export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbosity, _finished: boolean, now = Date.now(), expanded = false, hideShells = false, mode: ActivityMode = "grouped", sessionId = ""): string {
   if (!a) return "";
-  if (mode === "terminal") return renderTerminalActivity(a, now);
-  if (mode === "minimal") return renderMinimalActivity(a, now, expanded, sessionId);
-  if (mode === "balanced") return renderBalancedActivity(a, now, expanded, sessionId);
+  if (mode === "terminal") return renderTerminalActivity(a, now, hideShells);
+  if (mode === "minimal") return renderMinimalActivity(a, now, expanded, sessionId, hideShells);
+  if (mode === "balanced") return renderBalancedActivity(a, now, expanded, sessionId, hideShells);
   // The counters live in the single final stats line of the card, never as
   // a loose summary row under the thought blocks.
   const detailCap = verbosity === "low" ? 0 : verbosity === "high" ? 360 : 90;

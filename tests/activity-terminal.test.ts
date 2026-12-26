@@ -120,9 +120,17 @@ describe("terminal layout in the finished card", () => {
     expect(summaryIdx).toBeGreaterThanOrEqual(0);
     expect(logIdx).toBeGreaterThan(summaryIdx);
     expect(answerIdx).toBeGreaterThan(logIdx);
-    expect(top).toContain("command $ bun test");
+    expect(top).toContain("thought · 871ms");
+    expect(top).toContain("read README.md");
+    expect(top).not.toContain("command $ bun test");
     expect(top).not.toContain("💭 Pensamiento ▾");
-    expect(top).not.toContain("⚡ Shell");
     expect(top).not.toContain("<blockquote expandable>");
+    // Shell renders as the detailed shell block before the answer.
+    const shellIdx = top.indexOf("⚡ Shell (1)");
+    expect(shellIdx).toBeGreaterThan(logIdx);
+    expect(shellIdx).toBeLessThan(answerIdx);
+    expect(top).toContain('data="block:done:shell:ses_mode"');
+    expect(top).toContain("<pre language='bash'>$ bun test</pre>");
+    expect((top.match(/\$ bun test/g) ?? []).length).toBe(1);
   });
 });

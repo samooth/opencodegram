@@ -120,13 +120,18 @@ describe("minimal layout in the session card", () => {
     } as ChatSession;
   }
 
-  test("minimal shows a stats link then the complete answer", async () => {
+  test("minimal shows a stats link, the detailed shell block and the complete answer", async () => {
     const { status, published } = makeHarness();
     const answer = "RESPUESTA COMPLETA ".repeat(60).trim();
-    await status.publishCard(7, doneSession(answer));
+    const s = doneSession(answer);
+    s.shellDoneCollapsed = true;
+    await status.publishCard(7, s);
     const top = published[0]?.extraTop ?? "";
     expect(top).toContain('data="activity:ses_mode"');
     expect(top).toContain("+ 2 pensamientos · 1 comando · 1 lectura");
+    expect(top).toContain('data="block:done:shell:ses_mode"');
+    expect(top).toContain("⚡ Shell (1) ▸");
+    expect(top).not.toContain("<pre language='bash'>");
     expect(top).toContain(answer);
     expect(top.indexOf("+ 2 pensamientos")).toBeLessThan(top.indexOf(answer));
     expect(top).not.toContain("💭 Pensamiento");
@@ -134,30 +139,38 @@ describe("minimal layout in the session card", () => {
     expect(top).not.toContain("<blockquote expandable>");
   });
 
-  test("minimal expanded shows the timeline links and thoughts before the answer", async () => {
+  test("minimal expanded shows the timeline links, detailed shell and thoughts before the answer", async () => {
     const { status, published } = makeHarness();
     const s = doneSession("respuesta final");
     s.activityExpanded = true;
+    s.shellDoneCollapsed = false;
     await status.publishCard(7, s);
     const top = published[0]?.extraTop ?? "";
     expect(top).toContain('data="activity:ses_mode"');
     expect(top).toContain('data="block:thought:ses_mode:');
+    expect(top).toContain('data="block:done:shell:ses_mode"');
+    expect(top).toContain("<pre language='bash'>$ bun test</pre>");
     expect(top).toContain("primero miro el repo");
-    expect(top).toContain("$ bun test");
+    expect(top).not.toContain("<p><code>$ bun test</code>");
+    expect((top.match(/\$ bun test/g) ?? []).length).toBe(1);
     expect(top).not.toContain("<blockquote expandable>");
-    expect(top.indexOf("primero miro el repo")).toBeLessThan(top.indexOf("respuesta final"));
+    expect(top.indexOf("primero miro el repo")).toBeLessThan(top.indexOf("⚡ Shell (1)"));
+    expect(top.indexOf("⚡ Shell (1)")).toBeLessThan(top.indexOf("respuesta final"));
   });
 
-  test("minimal live card shows stats before the streaming answer", async () => {
+  test("minimal live card shows stats and a collapsed shell link before the streaming answer", async () => {
     const { status, published } = makeHarness();
     const s = doneSession("respuesta en curso");
     s.statusFinished = false;
     s.lastFinalText = undefined;
     s.buffer = "respuesta en curso";
     s.turnSeq = 1;
+    s.shellCollapsed = true;
     await status.publishCard(7, s);
     const top = published[0]?.extraTop ?? "";
     expect(top).toContain("+ 2 pensamientos · 1 comando · 1 lectura");
+    expect(top).toContain('data="block:shell:ses_mode"');
+    expect(top).toContain("⚡ Shell (1) ▸");
     expect(top).toContain("respuesta en curso");
     expect(top.indexOf("+ 2 pensamientos")).toBeLessThan(top.indexOf("respuesta en curso"));
     expect(top).not.toContain("primero miro el repo");

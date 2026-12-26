@@ -799,7 +799,7 @@ describe("answer in the card", () => {
 });
 
 describe("minimal live card", () => {
-  test("while working shows collapsed stats and tool stats, not the shell or loose thought preview", async () => {
+  test("while working shows collapsed stats, the detailed shell link and tool stats, without loose thought previews", async () => {
     const published: any[] = [];
     const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
     const status = createStatusManager({
@@ -818,6 +818,7 @@ describe("minimal live card", () => {
       activity,
       activityExpanded: false,
       thoughtsCollapsed: true,
+      shellCollapsed: true,
       toolCallDetails: [{ id: "1", name: "bash", input: JSON.stringify({ command: "bun test" }), status: "running" }],
     } as any);
 
@@ -827,10 +828,12 @@ describe("minimal live card", () => {
     const bottom = published[0]?.extraBottom ?? "";
     expect(top).toContain('data="activity:ses_x"');
     expect(top).toContain("+ 1 pensamiento · 1 comando");
+    expect(top).toContain('data="block:shell:ses_x"');
+    expect(top).toContain("⚡ Shell (1) ▸");
+    expect(top).not.toContain("<pre language='bash'>");
     expect(top).not.toContain("pensando en lo importante");
     expect(top).not.toContain("<blockquote expandable>💭");
     expect(top).not.toContain("<blockquote expandable><p><b>+ 1 pensamiento");
-    expect(top).not.toContain("Shell");
     expect(bottom).toContain("🔧 1");
   });
 

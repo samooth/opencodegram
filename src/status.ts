@@ -154,10 +154,9 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // thoughts, reasoning and tools independently as they stream in.
     // 💭 Pensamiento (compact activity: thoughts, reads, tools) goes first;
     // the model's raw reasoning stays right below it.
-    // The dedicated shell block owns shell entries: hide them here to avoid
-    // printing the same commands twice.
+    // Every preset renders shell commands with the same detailed Shell block
+    // below; timeline modes hide shell entries to avoid printing them twice.
     const activityVisible = showActivitySection(settings);
-    const timelineOwnsShells = customActivity && activityVisible && !!s.activity?.entries.some((e) => e.kind === "shell");
     const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showShell, activityMode, s.sessionId);
     if (activityBlock && activityVisible) {
       if (customActivity) {
@@ -220,8 +219,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     if (todosBlock) lines.push(todosBlock);
     // ⚡ Virtual shell: visible while working (unless showShell is off), even
     // when empty, so the tool transcript slot is there from the first token.
-    // New presets already render shell calls in their activity timeline.
-    if (settings.showShell && !timelineOwnsShells) {
+    if (settings.showShell) {
       const shellDetails = s.toolCallDetails.filter((d) => (d.name || "").toLowerCase() !== "skill" && !isTodoTool(d.name) && !isFormTool(d.name));
       const count = shellDetails.length;
       if (count) {
@@ -310,7 +308,6 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     const doneActivityMode = activityModeFor(settings);
     const customDoneActivity = doneActivityMode !== "grouped";
     const doneActivityVisible = showActivitySection(settings);
-    const doneTimelineOwnsShells = customDoneActivity && doneActivityVisible && !!s.activity?.entries.some((e) => e.kind === "shell");
     if (doneActivityVisible) {
       if (customDoneActivity) {
         const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell, doneActivityMode, s.sessionId);
@@ -350,7 +347,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
 
     // 3) Shell virtual (all toolcalls as `$ <cmd>` lines).
     const virtualDetails = s.toolCallDetails.filter((detail) => !isEditTool(detail.name, detail.input) && (detail.name || "").toLowerCase() !== "skill" && !isTodoTool(detail.name) && !isFormTool(detail.name));
-    if (settings.showShell && virtualDetails.length && !doneTimelineOwnsShells) {
+    if (settings.showShell && virtualDetails.length) {
       const sc = s.shellDoneCollapsed === true;
       lines.push(`<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:done:shell:${s.sessionId}">⚡ Shell (${virtualDetails.length}) ${sc ? "▸" : "▾"}</tg-button></tg-button-row>`);
       if (!sc) {

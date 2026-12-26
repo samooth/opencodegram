@@ -254,7 +254,7 @@ describe("SettingsStore", () => {
     expect(collapseFlagsFor(terminal).shellCollapsed).toBe(false);
     expect(terminal.showThinking).toBe(false);
     const minimal = store.applyPreset(2, "minimal");
-    expect(minimal.showShell).toBe(false);
+    expect(minimal.showShell).toBe(true);
     expect(minimal.showLatestThought).toBe(true);
   });
 });
