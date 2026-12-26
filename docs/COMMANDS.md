@@ -33,12 +33,15 @@
 actions are also reachable by button (`🔐 Permisos`, `➕ Añadir usuario`, `🗄 Datos`).
 
 - `/settings` — per-chat behavior:
-  - **Presets**: `Minimal` (collapsed activity stats link + full answer; tap
-    the stats to open the timeline), `Balanceado` (stats + compact chronological
-    timeline; tap a thought to expand it), `Detallado` (grouped by type,
-    expanded), `Terminal` (flat chronological activity log before the answer).
-    Timeline presets toggle through callback-backed link buttons instead of
-    nested expandable blockquotes, which Telegram does not support.
+  - **Presets**: `Minimal` (collapsed activity stats link, collapsed Shell
+    block and full answer; tap the stats to open the timeline), `Balanceado`
+    (stats + compact chronological timeline; tap a thought or the Shell block
+    to expand it), `Detallado` (grouped by type, expanded), `Terminal` (flat
+    chronological activity log before the answer). Timeline presets toggle
+    through callback-backed link buttons instead of nested expandable
+    blockquotes, which Telegram does not support. Wherever shell commands are
+    shown, every preset uses the same `⚡ Shell (N)` link and bash code block as
+    `Detallado`.
   - **Display**: `displayMode` (`unified` = pinned dashboard M1 + conversation
     M2, or `flexible`), card behavior (`fixed` / `refloat` / `refloat_keep`),
     answer-in-card, sections expanded, TUI prompts and locale.
