@@ -1082,6 +1082,21 @@ async function handleResourcesToggle(deps: BotDeps, cq: TelegramCallbackQuery, c
 }
 
 async function handleBlockToggle(deps: BotDeps, cq: TelegramCallbackQuery, chatId: number, _threadId: number | undefined, _messageId: number | undefined, data: string) {
+  const thought = data.match(/^block:thought:([^:]+):(\d+)$/);
+  if (thought) {
+    await deps.tg.answerCallbackQuery(cq.id).catch(() => {});
+    const s = deps.store.findSessionById(thought[1]);
+    const a = s?.activity;
+    const id = Number(thought[2]);
+    const entry = a?.entries.find((e) => e.id === id && e.kind === "thought");
+    if (!s || !a || !entry) return;
+    const open = a.thoughtExpanded?.get(id) ?? s.activityExpanded === true;
+    a.thoughtExpanded ??= new Map<number, boolean>();
+    a.thoughtExpanded.set(id, !open);
+    const refresh = s.statusFinished ? deps.status.publishCard(chatId, s) : deps.status.updateStatus(chatId, s, true);
+    await refresh.catch((err) => console.warn("[callbacks]", err?.message ?? err));
+    return;
+  }
   const bus = data.match(/^block:bus:(.+?)(?::\d+)?$/);
   if (bus) {
     await deps.tg.answerCallbackQuery(cq.id).catch(() => {});

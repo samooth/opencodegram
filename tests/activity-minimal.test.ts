@@ -34,27 +34,40 @@ describe("minimal activity layout", () => {
     expect(activityModeFor({ ...DEFAULT_SETTINGS, ...PRESET_SETTINGS.minimal })).toBe("minimal");
   });
 
-  test("minimal starts with one collapsed stats line that expands into the timeline and thoughts", () => {
-    const out = renderActivity(sampleActivity(), "low", true, 4000, false, false, "minimal");
-    expect(out).toMatch(/^<blockquote expandable>/);
+  test("minimal starts as a stats link button with no timeline or loose previews", () => {
+    const out = renderActivity(sampleActivity(), "low", true, 4000, false, false, "minimal", "ses_min");
+    expect(out).toMatch(/^<tg-button-row align="left"><tg-button type="callback_data" style="link" data="activity:ses_min">/);
     expect(out).toContain("+ 2 pensamientos · 1 comando · 1 lectura");
-    // The outer expandable holds the timeline; each thought is its own
-    // expandable block inside it (three levels: stats -> timeline -> thought).
-    expect((out.match(/<blockquote expandable>/g) ?? []).length).toBeGreaterThanOrEqual(3);
-    expect(out).toContain("+ 💭 Pensamiento · 871ms");
-    expect(out).toContain("primero miro el repo");
-    expect(out).toContain("$ bun test");
-    expect(out.indexOf("primero miro el repo")).toBeLessThan(out.indexOf("$ bun test"));
-    expect(out.indexOf("$ bun test")).toBeLessThan(out.indexOf("despues escribo la respuesta"));
+    expect(out).toContain("▸");
+    expect(out).not.toContain("<blockquote");
+    expect(out).not.toContain("💭 Pensamiento");
+    expect(out).not.toContain("primero miro el repo");
+    expect(out).not.toContain("$ bun test");
   });
 
-  test("minimal expanded reveals the full timeline inline", () => {
-    const out = renderActivity(sampleActivity(), "low", true, 4000, true, false, "minimal");
-    expect(out).toMatch(/^<p><b>\+ 2 pensamientos/);
+  test("minimal expanded reveals the timeline with per-thought callback links", () => {
+    const out = renderActivity(sampleActivity(), "low", true, 4000, true, false, "minimal", "ses_min");
+    expect(out).toContain('data="activity:ses_min"');
+    expect(out).toContain("▾");
+    expect(out).toContain('data="block:thought:ses_min:');
+    expect(out).toContain("💭 Pensamiento · 871ms");
     expect(out).toContain("primero miro el repo");
-    expect(out).toContain("despues escribo la respuesta");
     expect(out).toContain("$ bun test");
-    expect(out).not.toMatch(/^<blockquote expandable>/);
+    expect(out).toContain("despues escribo la respuesta");
+    expect(out.indexOf("primero miro el repo")).toBeLessThan(out.indexOf("$ bun test"));
+    expect(out.indexOf("$ bun test")).toBeLessThan(out.indexOf("despues escribo la respuesta"));
+    // No nested native expandables in timeline modes.
+    expect(out).not.toContain("<blockquote expandable>");
+  });
+
+  test("a thought can be collapsed on its own while minimal stays expanded", () => {
+    const a = sampleActivity();
+    const first = a.entries.find((e) => e.kind === "thought")!;
+    a.thoughtExpanded.set(first.id, false);
+    const out = renderActivity(a, "low", true, 4000, true, false, "minimal", "ses_min");
+    expect(out).not.toContain("primero miro el repo");
+    expect(out).toContain("despues escribo la respuesta");
+    expect(out).toContain(`data="block:thought:ses_min:${first.id}">+ 💭 Pensamiento`);
   });
 });
 
@@ -107,15 +120,32 @@ describe("minimal layout in the session card", () => {
     } as ChatSession;
   }
 
-  test("minimal shows stats then the complete answer", async () => {
+  test("minimal shows a stats link then the complete answer", async () => {
     const { status, published } = makeHarness();
     const answer = "RESPUESTA COMPLETA ".repeat(60).trim();
     await status.publishCard(7, doneSession(answer));
     const top = published[0]?.extraTop ?? "";
+    expect(top).toContain('data="activity:ses_mode"');
     expect(top).toContain("+ 2 pensamientos · 1 comando · 1 lectura");
     expect(top).toContain(answer);
     expect(top.indexOf("+ 2 pensamientos")).toBeLessThan(top.indexOf(answer));
-    expect(top).not.toContain("💭 Pensamiento ▾");
+    expect(top).not.toContain("💭 Pensamiento");
+    expect(top).not.toContain("primero miro el repo");
+    expect(top).not.toContain("<blockquote expandable>");
+  });
+
+  test("minimal expanded shows the timeline links and thoughts before the answer", async () => {
+    const { status, published } = makeHarness();
+    const s = doneSession("respuesta final");
+    s.activityExpanded = true;
+    await status.publishCard(7, s);
+    const top = published[0]?.extraTop ?? "";
+    expect(top).toContain('data="activity:ses_mode"');
+    expect(top).toContain('data="block:thought:ses_mode:');
+    expect(top).toContain("primero miro el repo");
+    expect(top).toContain("$ bun test");
+    expect(top).not.toContain("<blockquote expandable>");
+    expect(top.indexOf("primero miro el repo")).toBeLessThan(top.indexOf("respuesta final"));
   });
 
   test("minimal live card shows stats before the streaming answer", async () => {
@@ -130,5 +160,6 @@ describe("minimal layout in the session card", () => {
     expect(top).toContain("+ 2 pensamientos · 1 comando · 1 lectura");
     expect(top).toContain("respuesta en curso");
     expect(top.indexOf("+ 2 pensamientos")).toBeLessThan(top.indexOf("respuesta en curso"));
+    expect(top).not.toContain("primero miro el repo");
   });
 });

@@ -1,9 +1,10 @@
 /**
  * Per-turn activity summary for the session card, inspired by OpenCode 2.3.0's
  * compact transcript (`−3 thoughts, 3 reads, 1 tool`). Counters and a bounded
- * list of entries are kept in memory per turn; the renderer produces one
- * compact line plus a single native Telegram `<blockquote expandable>` so no
- * extra messages or callbacks are needed.
+ * list of entries are kept in memory per turn. Timeline layouts (minimal,
+ * balanced) collapse and expand through link-style Telegram buttons with
+ * callbacks, like the grouped layout: nested `<blockquote expandable>` does
+ * not work in Telegram.
  */
 import { isBusCallText, isBusToolName } from "./busplugin.js";
 import { esc, executeCodeSummary, isFormTool, stripAgentMonologue, truncate } from "./util.js";
@@ -53,12 +54,14 @@ export type TurnActivity = {
   entries: ActivityEntry[];
   nextId: number;
   openThoughtId?: number;
+  /** Per-thought open/closed overrides for timeline modes (default follows activityExpanded). */
+  thoughtExpanded: Map<number, boolean>;
 };
 
 const MAX_ENTRIES = 40;
 
 export function createTurnActivity(): TurnActivity {
-  return { thoughts: 0, reads: 0, searches: 0, edits: 0, shells: 0, tools: 0, entries: [], nextId: 1 };
+  return { thoughts: 0, reads: 0, searches: 0, edits: 0, shells: 0, tools: 0, entries: [], nextId: 1, thoughtExpanded: new Map() };
 }
 
 /** Classify a tool name into a compact counter bucket. */
@@ -344,13 +347,15 @@ function timelineStatus(e: ActivityEntry, showOpen: boolean): string {
   return "";
 }
 
-function timelineThoughtHtml(e: ActivityEntry, now: number, open: boolean): string {
+function timelineThoughtHtml(e: ActivityEntry, now: number, open: boolean, sessionId: string): string {
   const duration = fmtDuration(e.durationMs ?? Math.max(0, now - e.at));
   const text = stripAgentMonologue(e.detail.trim());
-  const status = timelineStatus(e, open);
-  const body = text ? `<p><i>${esc(text)}</i></p>` : "";
-  if (open) return `<blockquote><b>💭 Pensamiento · ${duration}</b>${status}${body}</blockquote>`;
-  return `<blockquote expandable><b>+ 💭 Pensamiento · ${duration}</b>${status}${body}</blockquote>`;
+  const status = timelineStatus(e, true);
+  const arrow = open ? "▾" : "▸";
+  const label = `${open ? "" : "+ "}💭 Pensamiento · ${duration}${status} ${arrow}`;
+  const row = `<tg-button-row align="left"><tg-button type="callback_data" style="link" data="block:thought:${esc(sessionId)}:${e.id}">${esc(label)}</tg-button></tg-button-row>`;
+  const body = open && text ? `<blockquote><p><i>${esc(text)}</i></p></blockquote>` : "";
+  return row + body;
 }
 
 function timelineToolHtml(e: ActivityEntry, now: number): string {
@@ -381,29 +386,34 @@ function timelineToolHtml(e: ActivityEntry, now: number): string {
   return `<p>${icon} <b>${esc(e.label)}</b> · ${esc(detail)} · ${duration}${status}</p>`;
 }
 
-function timelineBodyHtml(a: TurnActivity, now: number, openThoughts: boolean): string {
+function timelineBodyHtml(a: TurnActivity, now: number, sessionId: string, defaultOpen: boolean): string {
   const out: string[] = [];
   for (const node of buildTimeline(a)) {
     const e = node.entry;
-    if (e.kind === "thought") out.push(timelineThoughtHtml(e, now, openThoughts));
-    else out.push(timelineToolHtml(e, now));
+    if (e.kind === "thought") {
+      const open = a.thoughtExpanded?.get(e.id) ?? defaultOpen;
+      out.push(timelineThoughtHtml(e, now, open, sessionId));
+    } else {
+      out.push(timelineToolHtml(e, now));
+    }
     for (const child of node.children) out.push(timelineToolHtml(child, now));
   }
   return out.join("");
 }
 
-function renderMinimalActivity(a: TurnActivity, now: number, expanded: boolean): string {
+function renderMinimalActivity(a: TurnActivity, now: number, expanded: boolean, sessionId: string): string {
   const summary = activitySummaryText(a);
   if (!summary) return "";
-  const body = timelineBodyHtml(a, now, expanded);
-  if (expanded) return `<p><b>${esc(summary)}</b></p>${body}`;
-  return `<blockquote expandable><p><b>${esc(summary)}</b></p>${body}</blockquote>`;
+  const arrow = expanded ? "▾" : "▸";
+  const row = `<tg-button-row align="left"><tg-button type="callback_data" style="link" data="activity:${esc(sessionId)}">${esc(summary)} ${arrow}</tg-button></tg-button-row>`;
+  if (!expanded) return row;
+  return row + timelineBodyHtml(a, now, sessionId, true);
 }
 
-function renderBalancedActivity(a: TurnActivity, now: number, expanded: boolean): string {
+function renderBalancedActivity(a: TurnActivity, now: number, expanded: boolean, sessionId: string): string {
   const summary = activitySummaryText(a);
   if (!summary) return "";
-  return `<p><b>${esc(summary)}</b></p>${timelineBodyHtml(a, now, expanded)}`;
+  return `<p><b>${esc(summary)}</b></p>${timelineBodyHtml(a, now, sessionId, expanded)}`;
 }
 
 /** Strip ANSI color/control sequences from tool output for plain terminal logs. */
@@ -450,11 +460,11 @@ function renderTerminalActivity(a: TurnActivity, now: number): string {
 }
 
 /** Render the activity section using the requested card layout mode. */
-export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbosity, _finished: boolean, now = Date.now(), expanded = false, hideShells = false, mode: ActivityMode = "grouped"): string {
+export function renderActivity(a: TurnActivity | undefined, verbosity: CardVerbosity, _finished: boolean, now = Date.now(), expanded = false, hideShells = false, mode: ActivityMode = "grouped", sessionId = ""): string {
   if (!a) return "";
   if (mode === "terminal") return renderTerminalActivity(a, now);
-  if (mode === "minimal") return renderMinimalActivity(a, now, expanded);
-  if (mode === "balanced") return renderBalancedActivity(a, now, expanded);
+  if (mode === "minimal") return renderMinimalActivity(a, now, expanded, sessionId);
+  if (mode === "balanced") return renderBalancedActivity(a, now, expanded, sessionId);
   // The counters live in the single final stats line of the card, never as
   // a loose summary row under the thought blocks.
   const detailCap = verbosity === "low" ? 0 : verbosity === "high" ? 360 : 90;

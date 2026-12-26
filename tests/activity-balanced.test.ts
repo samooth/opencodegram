@@ -45,26 +45,52 @@ describe("balanced activity layout", () => {
     expect(activityModeFor(custom)).toBe("balanced");
   });
 
-  test("balanced shows the compact chronological timeline by default", () => {
-    const out = renderActivity(sampleActivity(), "medium", true, 4000, false, false, "balanced");
+  test("balanced shows the compact chronological timeline with callback thought links by default", () => {
+    const out = renderActivity(sampleActivity(), "medium", true, 4000, false, false, "balanced", "ses_bal");
     expect(out).toMatch(/^<p><b>\+ 2 pensamientos · 1 comando · 1 lectura<\/b><\/p>/);
     expect(out).not.toContain("Pensamientos (2)");
     expect(out).not.toContain("Shell (1)");
-    expect(out).toContain("<blockquote expandable><b>+ 💭 Pensamiento · 871ms</b>");
+    expect(out).toContain('data="block:thought:ses_bal:');
+    expect(out).toContain("+ 💭 Pensamiento · 871ms");
+    expect(out).toContain("▸");
     expect(out).toContain("$ bun test");
     expect(out).toContain("Lectura");
     expect(out).toContain("README.md");
+    // The thought text stays hidden until its link is pressed.
+    expect(out).not.toContain("primero miro el repo");
+    expect(out).not.toContain("despues escribo la respuesta");
     // One line per tool under its thought, not a grouped shell bucket.
     expect(out).not.toContain("<pre>");
+    expect(out).not.toContain("<blockquote expandable>");
     expect(out.indexOf("+ 💭 Pensamiento · 871ms")).toBeLessThan(out.indexOf("$ bun test"));
     expect(out.indexOf("$ bun test")).toBeLessThan(out.indexOf("README.md"));
   });
 
-  test("balanced expanded opens the thought text inline", () => {
-    const out = renderActivity(sampleActivity(), "medium", true, 4000, true, false, "balanced");
-    expect(out).toContain("<blockquote><b>💭 Pensamiento · 871ms</b>");
-    expect(out).not.toContain("<blockquote expandable><b>+ 💭");
+  test("pressing a thought link opens only that thought text", () => {
+    const a = sampleActivity();
+    const first = a.entries.find((e) => e.kind === "thought")!;
+    a.thoughtExpanded.set(first.id, true);
+    const out = renderActivity(a, "medium", true, 4000, false, false, "balanced", "ses_bal");
     expect(out).toContain("primero miro el repo");
+    expect(out).not.toContain("despues escribo la respuesta");
+    expect(out).toContain("<blockquote>");
+    expect(out).not.toContain("<blockquote expandable>");
+  });
+
+  test("balanced expanded opens every thought inline unless one is toggled closed", () => {
+    const out = renderActivity(sampleActivity(), "medium", true, 4000, true, false, "balanced", "ses_bal");
+    expect(out).toContain("💭 Pensamiento · 871ms");
+    expect(out).toContain("primero miro el repo");
+    expect(out).toContain("despues escribo la respuesta");
+    expect(out).not.toContain("<blockquote expandable>");
+
+    const a = sampleActivity();
+    const first = a.entries.find((e) => e.kind === "thought")!;
+    a.thoughtExpanded.set(first.id, false);
+    const oneClosed = renderActivity(a, "medium", true, 4000, true, false, "balanced", "ses_bal");
+    expect(oneClosed).not.toContain("primero miro el repo");
+    expect(oneClosed).toContain("despues escribo la respuesta");
+    expect(oneClosed).toContain(`data="block:thought:ses_bal:${first.id}">+ 💭 Pensamiento`);
   });
 });
 
@@ -114,11 +140,13 @@ describe("balanced layout in the finished card", () => {
     await status.publishCard(7, s);
     const top = published[0]?.extraTop ?? "";
     expect(top).toMatch(/<p><b>\+ 2 pensamientos · 1 comando · 1 lectura<\/b><\/p>/);
+    expect(top).toContain('data="block:thought:ses_mode:');
     expect(top).toContain("+ 💭 Pensamiento · 871ms");
     expect(top).toContain("respuesta final");
     expect(top.indexOf("+ 2 pensamientos")).toBeLessThan(top.indexOf("+ 💭 Pensamiento"));
     expect(top.indexOf("+ 💭 Pensamiento")).toBeLessThan(top.indexOf("respuesta final"));
     expect((top.match(/\$ bun test/g) ?? []).length).toBe(1);
     expect(top).not.toContain("⚡ Shell");
+    expect(top).not.toContain("<blockquote expandable>");
   });
 });

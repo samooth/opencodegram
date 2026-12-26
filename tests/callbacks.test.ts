@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { handleCallback, CALLBACK_DISPATCH, PREFIXES } from "../src/callbacks.js";
 import { SessionStore } from "../src/store.js";
 import { rememberActivityReadPath } from "../src/transcriptmanager.js";
+import { createTurnActivity, recordThought } from "../src/activity.js";
 
 const TEST_ROOT = "/tmp/opencode";
 
@@ -248,6 +249,60 @@ describe("edits toggle", () => {
     await handleCallback(deps, cq);
     expect(s.editsCollapsed).toBe(true);
     expect(published).toBe(1);
+  });
+
+  test("block:thought toggles one thought and republishes the card", async () => {
+    const deps = makeDeps();
+    const activity = createTurnActivity();
+    const first = recordThought(activity, "primer pensamiento", { at: 1000 });
+    const second = recordThought(activity, "segundo pensamiento", { at: 2000 });
+    const s = { sessionId: "ses_thought", statusFinished: false, activity, activityExpanded: false } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    let refreshed = 0;
+    deps.status.updateStatus = async () => { refreshed++; };
+    const makeCq = () => ({ id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: `block:thought:ses_thought:${first}` }) as any;
+
+    await handleCallback(deps, makeCq());
+    expect(activity.thoughtExpanded.get(first)).toBe(true);
+    expect(activity.thoughtExpanded.get(second)).toBeUndefined();
+    expect(refreshed).toBe(1);
+
+    await handleCallback(deps, makeCq());
+    expect(activity.thoughtExpanded.get(first)).toBe(false);
+    expect(refreshed).toBe(2);
+  });
+
+  test("block:thought closes only the tapped thought when the card is globally expanded", async () => {
+    const deps = makeDeps();
+    const activity = createTurnActivity();
+    const first = recordThought(activity, "primer pensamiento", { at: 1000 });
+    const second = recordThought(activity, "segundo pensamiento", { at: 2000 });
+    const s = { sessionId: "ses_thought", statusFinished: true, activity, activityExpanded: true } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    let published = 0;
+    deps.status.publishCard = async () => { published++; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: `block:thought:ses_thought:${first}` } as any;
+
+    await handleCallback(deps, cq);
+    expect(activity.thoughtExpanded.get(first)).toBe(false);
+    expect(activity.thoughtExpanded.get(second)).toBeUndefined();
+    expect(s.activityExpanded).toBe(true);
+    expect(published).toBe(1);
+  });
+
+  test("block:thought ignores a stale or unknown entry id", async () => {
+    const deps = makeDeps();
+    const activity = createTurnActivity();
+    recordThought(activity, "primer pensamiento", { at: 1000 });
+    const s = { sessionId: "ses_thought", statusFinished: true, activity } as any;
+    deps.store.sessionsById.set(s.sessionId, s);
+    let published = 0;
+    deps.status.publishCard = async () => { published++; };
+    const cq = { id: "1", from: { id: 1 }, message: { chat: { id: 123 }, message_id: 5 }, data: "block:thought:ses_thought:99" } as any;
+
+    await handleCallback(deps, cq);
+    expect(activity.thoughtExpanded.size).toBe(0);
+    expect(published).toBe(0);
   });
 });
 

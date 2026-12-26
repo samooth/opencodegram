@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createStatusManager } from "../src/status.js";
-import { DEFAULT_SETTINGS, type ChatSettings } from "../src/settings.js";
+import { DEFAULT_SETTINGS, PRESET_SETTINGS, type ChatSettings } from "../src/settings.js";
 import { createTurnActivity, recordThought, recordTool } from "../src/activity.js";
 import type { ChatSession } from "../src/types.js";
 
@@ -75,7 +75,7 @@ describe("activity summary in the session card", () => {
     expect(s.activity!.nextId).toBe(1);
   });
 
-  test("low verbosity keeps counters but omits detail text", async () => {
+  test("low verbosity keeps counters behind a thought link without a native expandable", async () => {
     const { status, s, published } = makeHarness({ cardVerbosity: "low" });
     recordThought(s.activity!, "texto secreto", { at: 1000 });
 
@@ -83,8 +83,9 @@ describe("activity summary in the session card", () => {
 
     const top = published[0]?.extraTop ?? "";
     expect(top).toContain("+ 1 pensamiento");
-    expect(top).toContain("<blockquote expandable>");
-    expect(top).toContain("texto secreto");
+    expect(top).toContain('data="block:thought:ses_card:');
+    expect(top).not.toContain("<blockquote expandable>💭");
+    expect(top).not.toContain("texto secreto");
   });
 
   test("live card truncates the prompt to a short hint", async () => {
@@ -126,8 +127,8 @@ describe("activity summary in the session card", () => {
     expect(html).not.toContain("· — · —");
   });
 
-  test("toggling the thoughts block keeps the thought text on both cards", async () => {
-    const { status, s, published } = makeHarness();
+  test("toggling the thoughts block keeps the thought text on both grouped cards", async () => {
+    const { status, s, published } = makeHarness({ ...PRESET_SETTINGS.verbose, cardPreset: "verbose" });
     recordThought(s.activity!, "analizando el problema de memoria", { at: Date.now() - 1000 });
     await status.publishCard(7, s);
     s.thoughtsCollapsed = true;

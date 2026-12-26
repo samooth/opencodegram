@@ -733,6 +733,7 @@ describe("live streaming sections", () => {
       statusFinished: false,
       reasoningBuffer: "luego razono la solución",
       activity,
+      activityExpanded: true,
     });
     await status.publishCard(7, s);
     const html = published[0]?.extraTop ?? "";
@@ -798,7 +799,7 @@ describe("answer in the card", () => {
 });
 
 describe("minimal live card", () => {
-  test("while working shows the last thought and tool stats, not the shell", async () => {
+  test("while working shows collapsed stats and tool stats, not the shell or loose thought preview", async () => {
     const published: any[] = [];
     const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
     const status = createStatusManager({
@@ -824,9 +825,46 @@ describe("minimal live card", () => {
 
     const top = published[0]?.extraTop ?? "";
     const bottom = published[0]?.extraBottom ?? "";
-    expect(top).toContain("pensando en lo importante");
+    expect(top).toContain('data="activity:ses_x"');
+    expect(top).toContain("+ 1 pensamiento · 1 comando");
+    expect(top).not.toContain("pensando en lo importante");
+    expect(top).not.toContain("<blockquote expandable>💭");
+    expect(top).not.toContain("<blockquote expandable><p><b>+ 1 pensamiento");
     expect(top).not.toContain("Shell");
     expect(bottom).toContain("🔧 1");
+  });
+
+  test("while working expanded shows the timeline before the streaming answer", async () => {
+    const published: any[] = [];
+    const transcript = { publish: async (_c: number, _s: any, o: any) => { published.push(o); return 1; }, addBlock: () => {}, refloat: async () => 1 } as any;
+    const status = createStatusManager({
+      tg: {} as any, threadOptsFor: () => ({}),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, ...PRESET_SETTINGS.minimal }),
+      pendingEdits: new Map(), rememberCot: () => {}, rememberStatusMessage: () => {}, forgetStatusMessage: () => {},
+      store: { lastPromptBySession: new Map(), getTodos: () => [] } as any,
+      transcript,
+    } as any);
+    const { createTurnActivity, recordThought, recordTool } = await import("../src/activity.js");
+    const activity = createTurnActivity();
+    recordThought(activity, "pensando en lo importante", { at: 1000 });
+    recordTool(activity, "bash", "bun test", { at: 2000 });
+    const s = makeSession({
+      statusFinished: false,
+      activity,
+      activityExpanded: true,
+      buffer: "respuesta en curso",
+      toolCallDetails: [{ id: "1", name: "bash", input: JSON.stringify({ command: "bun test" }), status: "running" }],
+    } as any);
+
+    await status.publishCard(7, s);
+
+    const top = published[0]?.extraTop ?? "";
+    expect(top).toContain('data="block:thought:ses_x:');
+    expect(top).toContain("pensando en lo importante");
+    expect(top).toContain("$ bun test");
+    expect(top).toContain("respuesta en curso");
+    expect(top).not.toContain("<blockquote expandable>💭");
+    expect(top).not.toContain("<blockquote expandable><p><b>+ 1 pensamiento");
   });
 });
 
@@ -1034,11 +1072,18 @@ describe("card gating and collapse wiring", () => {
     recordThought(activity, "pensamiento del turno");
     const s = makeSession({ statusFinished: true, activity, activityExpanded: false, thoughtsDoneCollapsed: false, promptStartTime: Date.now() - 1000 });
     await status.publishCard(7, s);
-    expect(published[0]?.extraTop ?? "").toMatch(/<blockquote expandable><b>\+ 💭 Pensamiento · \d+ms<\/b>/);
+    const collapsed = published[0]?.extraTop ?? "";
+    expect(collapsed).toContain('data="block:thought:ses_x:');
+    expect(collapsed).toContain("+ 💭 Pensamiento ·");
+    expect(collapsed).not.toContain("pensamiento del turno");
+    expect(collapsed).not.toContain("<blockquote expandable>");
 
     s.activityExpanded = true;
     await status.publishCard(7, s);
-    expect(published[1]?.extraTop ?? "").toMatch(/<blockquote><b>💭 Pensamiento · \d+ms<\/b>/);
+    const expanded = published[1]?.extraTop ?? "";
+    expect(expanded).toContain("pensamiento del turno");
+    expect(expanded).toContain("<blockquote>");
+    expect(expanded).not.toContain("<blockquote expandable>");
   });
 
   test("startStatus collapses the shell by default", async () => {

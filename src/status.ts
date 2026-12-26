@@ -122,15 +122,19 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // Compact mode (phone) has a tight budget. Cap each block so ALL sections
     // stay visible instead of slicing the whole strip to its tail (which used
     // to hide reasoning/activity/shell and leave only the partial text).
+    const activityMode = activityModeFor(settings);
+    const customActivity = activityMode !== "grouped";
     const compact = settings.compactCard && !s.cardMenuExpanded && !s.readingMode;
     const reasoningCap = compact ? 220 : 600;
-    const activityCap = compact ? 220 : 450;
+    // Timeline layouts use link buttons with full markup per row, so their
+    // compact budget is larger than the grouped quote budget.
+    const activityCap = compact ? (customActivity ? 900 : 220) : (customActivity ? 1600 : 450);
     const shellCap = compact ? 200 : 400;
     // Blocks hidden via their link give their budget to the answer, so hiding
     // reasoning/thoughts/shell makes more room for the user-visible text.
     const hiddenBudget =
       (s.reasoningCollapsed ? reasoningCap : 0) +
-      (s.thoughtsCollapsed ? activityCap : 0) +
+      (s.thoughtsCollapsed && !customActivity ? activityCap : 0) +
       (s.shellCollapsed ? shellCap : 0);
     const basePartial = settings.cardVerbosity === "low" ? 200 : settings.cardVerbosity === "high" ? 800 : (unified ? 600 : 400);
     const partialCap = basePartial + hiddenBudget;
@@ -152,11 +156,9 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // the model's raw reasoning stays right below it.
     // The dedicated shell block owns shell entries: hide them here to avoid
     // printing the same commands twice.
-    const activityMode = activityModeFor(settings);
-    const customActivity = activityMode !== "grouped";
     const activityVisible = showActivitySection(settings);
     const timelineOwnsShells = customActivity && activityVisible && !!s.activity?.entries.some((e) => e.kind === "shell");
-    const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showShell, activityMode);
+    const activityBlock = renderActivity(s.activity, settings.cardVerbosity, false, Date.now(), s.activityExpanded === true, settings.showShell, activityMode, s.sessionId);
     if (activityBlock && activityVisible) {
       if (customActivity) {
         lines.push(compact ? clampText(activityBlock, activityCap).replace(/\n…$/, "") : activityBlock);
@@ -273,7 +275,8 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     // Compact: shrink the strip instead of DELETING sections. Dropping the
     // reasoning/thought lines made the user think those never happened.
     let top = lines.join("");
-    if (compact && top.length > 1100) top = clampText(top, 1100).replace(/\n…$/, "");
+    const compactTopCap = customActivity ? 1700 : 1100;
+    if (compact && top.length > compactTopCap) top = clampText(top, compactTopCap).replace(/\n…$/, "");
     return {
       top,
       bottom: statsLine,
@@ -310,7 +313,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
     const doneTimelineOwnsShells = customDoneActivity && doneActivityVisible && !!s.activity?.entries.some((e) => e.kind === "shell");
     if (doneActivityVisible) {
       if (customDoneActivity) {
-        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell, doneActivityMode);
+        const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell, doneActivityMode, s.sessionId);
         if (doneActivity) lines.push(clampText(doneActivity, 8000).replace(/\n…$/, ""));
       } else {
         const tc = s.thoughtsDoneCollapsed === true;
@@ -318,7 +321,7 @@ export function createStatusManager({ tg, threadOptsFor, getSettings, pendingEdi
         if (!tc) {
           // Keep the actual thought text. "low" verbosity used here made
           // detailCap = 0, so toggling back showed only labels with no content.
-          const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell, doneActivityMode);
+          const doneActivity = renderActivity(s.activity, settings.cardVerbosity, true, Date.now(), s.activityExpanded === true, settings.showShell, doneActivityMode, s.sessionId);
           if (doneActivity) lines.push(clampText(doneActivity, 8000).replace(/\n…$/, ""));
         } else {
           const preview = stripAgentMonologue(s.activity?.entries.filter((e) => e.kind === "thought").slice(-1)[0]?.detail?.trim() ?? "");
@@ -942,7 +945,7 @@ ${esc(cot)}</blockquote>`);
       if (showActivitySection(settings)) {
         // Finished card: the detail rows follow the same expand flag as the
         // live card, and shell entries stay in the shell block below.
-        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), target.activityExpanded === true, settings.showShell, activityModeFor(settings));
+        const activityBlock = renderActivity(target.activity, settings.cardVerbosity, true, Date.now(), target.activityExpanded === true, settings.showShell, activityModeFor(settings), target.sessionId);
         if (activityBlock) lines.push(activityBlock);
       }
       if (inlineThinking && settings.showThinking && !target.stopped && target.reasoningBuffer.trim()) {
